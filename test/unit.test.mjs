@@ -275,6 +275,49 @@ test('notebook: word search ignores case and accents, weighs title/tema, needs h
   assert.deepEqual(m.search(notes, ''), []);
 });
 
+test('notebook: search finds synonyms and 5-character roots, and keeps at most 5 results', async () => {
+  const m = await import('../daemon/lib/memoria.mjs');
+  const notes = [
+    { id: 'a', titulo: 'No fusionar un PR ajeno', tema: 'ramas', cuerpo: 'Solo el dueño del PR lo fusiona.' },
+    { id: 'b', titulo: 'Subir cambios', tema: 'git', cuerpo: 'Antes de un push revisa la rama.' },
+    { id: 'c', titulo: 'Colima', tema: 'docker', cuerpo: 'Sin DOCKER_HOST no corre.' }
+  ];
+  const ids = (q, groups) => m.search(notes, q, undefined, groups).map(n => n.id);
+  // roots: «fusionado» (9) and «fusionar» (8) share «fusio»
+  assert.deepEqual(ids('fusionado'), ['a']);
+  assert.deepEqual(ids('fusion'), ['a'], 'a 6-letter word and a longer one share the same 5-letter root');
+  // short words are not cut: «rama» does not find «ramas» by root (it needs its own text)
+  assert.deepEqual(ids('colim'), ['c'], 'a short word still matches as a fragment of a longer one');
+  // synonyms: «merge» alone finds nothing, with its group it finds «fusionar»
+  assert.deepEqual(ids('merge'), []);
+  const groups = m.parseSynonyms('# comment\nmerge, fusionar, mergear\npush, subir, empujar\npr, pull request, solicitud\nsolo, uno');
+  assert.deepEqual(groups[0], ['merge', 'fusionar', 'mergear']);
+  assert.equal(groups.length, 4);
+  assert.deepEqual(ids('merge', groups), ['a']);
+  assert.deepEqual(ids('empujar', groups), ['b'], 'push is in the body of b, subir in its title');
+  assert.deepEqual(ids('pull request', groups), ['a'], 'a two-word term is found by the pair of words (and «pr» is in the body)');
+  assert.deepEqual(ids('PR', groups), ['a'], 'a 2-letter word counts when it has synonyms, and only as a whole word');
+  assert.deepEqual(ids('zz', groups), []);
+  // never more than 5 results by default
+  const many = Array.from({ length: 9 }, (_, i) => ({ id: `n${i}`, titulo: `Nota ${i}`, tema: 'comun', cuerpo: 'comun' }));
+  assert.equal(m.search(many, 'comun').length, 5);
+  assert.equal(m.search(many, 'comun', 3).length, 3);
+});
+
+test('notebook: the synonym file falls back to the seed and saves what the panel sends', async () => {
+  const m = await import('../daemon/lib/memoria.mjs');
+  const dir = memDir();
+  const seed = m.readSynonyms(dir);
+  assert.ok(
+    seed.some(g => g.includes('merge') && g.includes('fusionar')),
+    'the seed groups merge with fusionar'
+  );
+  m.saveSynonyms('# mine\nbug, defecto, error', dir);
+  assert.deepEqual(m.readSynonyms(dir), [['bug', 'defecto', 'error']]);
+  assert.match(m.synonymsText(dir), /^# mine/);
+  assert.throws(() => m.saveSynonyms('x'.repeat(20001), dir), /muy largo/);
+});
+
 test('notebook: similar notes are found by title and tema word overlap', async () => {
   const m = await import('../daemon/lib/memoria.mjs');
   const notes = [

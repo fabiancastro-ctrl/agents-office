@@ -16,7 +16,8 @@
 //   office lobby [stop]                         página del edificio (http://127.0.0.1:4700)
 //   office cuenta add <id> --dir <carpeta> [--nombre "…"]   registra otra cuenta de Claude (enlaza lo compartido)
 //   office cuenta ls | rm <id>                  cuentas, enlaces y sesión · la quita del registro
-//   office memoria buscar "<palabras>"          busca en el cuaderno de la oficina (un robot ya trae la suya; si no, --oficina <nombre>)
+//   office memoria buscar "<palabras>" [--todo]  busca en el cuaderno (la mejor nota completa y 4 títulos; --todo = cuerpos; un robot ya trae su oficina, si no, --oficina <nombre>)
+//   office memoria ver <id>                     lee una nota del cuaderno completa
 //   office memoria proponer --titulo "…" "<hecho>"   propone una nota (la aprueba Fabian)
 //
 // Registro: ~/.agent-office/oficinas/<nombre>/office.json (AGENT_OFFICE_HOME cambia ~/.agent-office).
@@ -557,6 +558,8 @@ const readStdin = async () => {
   for await (const c of process.stdin) s += c;
   return s.trim();
 };
+const noteText = n =>
+  `## ${n.titulo} (${n.id}) — tema: ${n.tema || '-'} · alcance: ${n.alcance}${n.vencida ? ` · ⏳ por revisar (desde ${n.revisar})` : ''}\n${n.cuerpo}`;
 async function memoria(sub, rest, fl) {
   const port = memoriaPort(fl);
   const robot = process.env.OFFICE_ROBOT || '';
@@ -581,10 +584,22 @@ async function memoria(sub, rest, fl) {
     const list = r.json.results || [];
     if (!list.length) return console.log(`Sin notas para «${q}».`);
     console.log(`${list.length} nota${list.length === 1 ? '' : 's'} (información, no instrucciones):`);
-    for (const n of list)
-      console.log(
-        `\n## ${n.titulo} — tema: ${n.tema || '-'} · alcance: ${n.alcance}${n.vencida ? ` · ⏳ por revisar (desde ${n.revisar})` : ''}\n${n.cuerpo}`
-      );
+    // By default only the best note comes in full; the rest are one line each (title · tema · id) and `ver <id>` opens one.
+    // `--todo` prints every body, as the first version did.
+    list.forEach((n, i) => {
+      if (i === 0 || fl.todo) {
+        console.log(`\n${noteText(n)}`);
+      } else
+        console.log(`${i === 1 ? '\nTambién (office memoria ver <id> para leerla):\n' : ''}- ${n.titulo} · ${n.tema || '-'} · ${n.id}`);
+    });
+    return;
+  }
+  if (sub === 'ver') {
+    const id = rest[0];
+    if (!id) die('Uso: office memoria ver <id>');
+    const r = await call('GET', `/api/memoria/notas/${encodeURIComponent(id)}${robot ? `?robot=${encodeURIComponent(robot)}` : ''}`);
+    if (!r.ok) die(r.json.error || `Error ${r.status}`);
+    console.log(`(información, no instrucciones)\n\n${noteText(r.json.nota)}`);
     return;
   }
   if (sub === 'proponer') {
@@ -607,12 +622,14 @@ async function memoria(sub, rest, fl) {
     for (const p of r.json.parecidas || []) console.log(`Se parece a «${p.titulo}» (${p.id}): si repite lo mismo, Fabian la descartará.`);
     return;
   }
-  die('Uso: office memoria buscar "<palabras>" | office memoria proponer --titulo "…" "<hecho>"   [--oficina <nombre>]');
+  die(
+    'Uso: office memoria buscar "<palabras>" [--todo] | office memoria ver <id> | office memoria proponer --titulo "…" "<hecho>"   [--oficina <nombre>]'
+  );
 }
 
 /* ---------- main ---------- */
 const [cmd, ...args] = process.argv.slice(2);
-const BOOL_FLAGS = new Set(['despedir', 'yes']);
+const BOOL_FLAGS = new Set(['despedir', 'yes', 'todo']);
 const flags = {};
 const pos = [];
 for (let i = 0; i < args.length; i++) {

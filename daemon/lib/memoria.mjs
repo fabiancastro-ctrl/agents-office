@@ -9,7 +9,7 @@ import { RUNS, saveJson } from './base.mjs';
 const MEMORIA_DIR = path.join(RUNS, 'memoria');
 const REVIEW_MONTHS = 3; // default `revisar:` = creada + 3 months (decision of 2026-11-24)
 const MAX_BODY = 2000; // one fact per note: short on purpose
-const MAX_RESULTS = 8;
+const MAX_RESULTS = 5; // one full note plus four titles is what the CLI prints (decision of 2026-11-26)
 
 const FIELDS = ['titulo', 'tema', 'alcance', 'autor', 'creada', 'revisar'];
 
@@ -22,10 +22,15 @@ const norm = s =>
 const STOP = new Set(
   'de la el los las un una y o en a que se con por para del al es lo su sus como mas no si ya the of and to in for on with'.split(' ')
 );
+// Root of a word: its first 5 characters when it has 6 or more, so «fusionado» finds «fusionar». No stemming library.
+const STEM_LEN = 5;
+const stem = w => (w.length > STEM_LEN ? w.slice(0, STEM_LEN) : w);
+// Roots in `words` so that similar() (duplicate detection) and search() agree on what «the same word» means.
 const words = s =>
   norm(s)
     .split(/[^a-z0-9ñ]+/)
-    .filter(w => w.length >= 3 && !STOP.has(w));
+    .filter(w => w.length >= 3 && !STOP.has(w))
+    .map(stem);
 
 const pad = n => String(n).padStart(2, '0');
 // Local calendar day (YYYY-MM-DD): `revisar` is a date, not an instant.
@@ -87,7 +92,9 @@ function buildNote({ titulo, tema, alcance, autor, hecho, porque, cuando }, toda
   const lines = [String(hecho ?? '').trim()];
   if (porque) lines.push(`**Por qué:** ${String(porque).trim()}`);
   if (cuando) lines.push(`**Cuándo aplica:** ${String(cuando).trim()}`);
-  return normalizeNote(serializeNote({ titulo, tema, alcance: alcance || 'oficina', autor, creada: today }, lines.join('\n')), { today });
+  return normalizeNote(serializeNote({ titulo, tema, alcance: alcance || 'oficina', autor, creada: today }, lines.join('\n')), {
+    today
+  });
 }
 
 /* ---------- what a note must never contain ---------- */
@@ -238,21 +245,107 @@ function similar(notes, candidate) {
   return out.sort((x, y) => y.shared - x.shared).map(({ id, titulo }) => ({ id, titulo }));
 }
 
-// Word search over title, tema and body (no case, no accents). With several words, at least half must appear; title and
-// tema weigh double. Best first, at most MAX_RESULTS.
-function search(notes, q, limit = MAX_RESULTS) {
-  const qs = [...new Set(words(q))];
-  if (!qs.length) return [];
-  const need = Math.ceil(qs.length / 2);
+/* ---------- synonyms ---------- */
+
+// <dir>/sinonimos.md: one group per line, terms separated by commas («merge, fusionar, mergear»); `#` lines are comments.
+// Missing file = this seed, so a fresh office already finds «fusionar» with «merge». The panel saves the edited text.
+const SYNONYMS_SEED = `# Sinónimos del cuaderno: un grupo por línea, términos separados por comas.
+# Buscar cualquiera de ellos también busca los demás. Se edita desde el panel Cuaderno › Sinónimos.
+merge, fusionar, fusion, mergear, unir
+push, subir, empujar
+pr, pull request, solicitud
+rama, branch
+commit, confirmar
+review, revision, revisar
+infra, infraestructura
+test, prueba, pruebas
+borrar, eliminar, quitar
+`;
+const synonymsFile = (dir = MEMORIA_DIR) => path.join(dir, 'sinonimos.md');
+const synonymsText = (dir = MEMORIA_DIR) => {
+  try {
+    return fs.readFileSync(synonymsFile(dir), 'utf8');
+  } catch {
+    return SYNONYMS_SEED;
+  }
+};
+const MAX_SYNONYMS = 20000; // characters: it is a word list, not a document
+// Text → groups (arrays of normalized terms; a term may be several words). Groups of fewer than 2 terms are dropped.
+function parseSynonyms(text) {
+  return String(text ?? '')
+    .split('\n')
+    .filter(l => l.trim() && !l.trim().startsWith('#'))
+    .map(l => [
+      ...new Set(
+        l
+          .split(',')
+          .map(t =>
+            norm(t)
+              .replace(/[^a-z0-9ñ]+/g, ' ')
+              .trim()
+          )
+          .filter(Boolean)
+      )
+    ])
+    .filter(g => g.length > 1);
+}
+const readSynonyms = (dir = MEMORIA_DIR) => parseSynonyms(synonymsText(dir));
+function saveSynonyms(text, dir = MEMORIA_DIR) {
+  const t = String(text ?? '');
+  if (t.length > MAX_SYNONYMS) throw new Error(`El archivo de sinónimos es muy largo (máximo ${MAX_SYNONYMS} caracteres).`);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(synonymsFile(dir), t.endsWith('\n') || !t ? t : `${t}\n`);
+}
+
+/* ---------- search ---------- */
+
+// The tokens of a text (whole words) and their roots.
+const tokenSet = text => {
+  const t = norm(text)
+    .split(/[^a-z0-9ñ]+/)
+    .filter(Boolean);
+  return { text: ` ${t.join(' ')} `, tokens: new Set(t), roots: new Set(t.map(stem)) };
+};
+// Does the variant (a word or a phrase) appear in the text? Whole word, same root, or (4+ characters) as a fragment.
+function present(v, idx) {
+  if (v.includes(' ')) return idx.text.includes(` ${v} `);
+  if (idx.tokens.has(v) || idx.roots.has(stem(v))) return true;
+  return v.length >= 4 && idx.text.includes(v);
+}
+
+// The search units of a query: each word (a stop word or 1-2 letter word counts only if it has synonyms) with every term
+// of the groups it belongs to. A two-word term («pull request») is also found by the pair of words in the query.
+function queryUnits(q, groups = []) {
+  const toks = norm(q)
+    .split(/[^a-z0-9ñ]+/)
+    .filter(Boolean);
+  const groupsOf = key => groups.filter(g => g.includes(key));
+  const units = [];
+  toks.forEach((t, i) => {
+    const gs = [...groupsOf(t), ...(i + 1 < toks.length ? groupsOf(`${t} ${toks[i + 1]}`) : [])];
+    if (!gs.length && (t.length < 3 || STOP.has(t))) return;
+    units.push([...new Set([t, ...gs.flat()])]);
+  });
+  const seen = new Set(); // the same unit typed twice counts once
+  return units.filter(u => !seen.has(u.join('|')) && seen.add(u.join('|')));
+}
+
+// Word search over title, tema and body (no case, no accents). A query word also matches its synonyms and words that share
+// its first 5 characters. With several words, at least half must appear; title and tema weigh double. Best first, at most
+// `limit` (5).
+function search(notes, q, limit = MAX_RESULTS, groups = []) {
+  const units = queryUnits(q, groups);
+  if (!units.length) return [];
+  const need = Math.ceil(units.length / 2);
   const scored = [];
   for (const n of notes) {
-    const head = norm(`${n.titulo} ${n.tema}`),
-      body = norm(n.cuerpo);
+    const head = tokenSet(`${n.titulo} ${n.tema}`),
+      body = tokenSet(n.cuerpo);
     let score = 0,
       hits = 0;
-    for (const w of qs) {
-      const inHead = head.includes(w),
-        inBody = body.includes(w);
+    for (const vs of units) {
+      const inHead = vs.some(v => present(v, head)),
+        inBody = vs.some(v => present(v, body));
       if (inHead || inBody) hits++;
       score += (inHead ? 2 : 0) + (inBody ? 1 : 0);
     }
@@ -436,7 +529,8 @@ function approve(id, text, { dir = MEMORIA_DIR, today = localDay() } = {}) {
 
 function editNote(id, text, { dir = MEMORIA_DIR, today = localDay() } = {}) {
   if (readNoteText(notesDir(dir), id) == null) throw Object.assign(new Error('Esa nota ya no está.'), { status: 404 });
-  fs.writeFileSync(path.join(notesDir(dir), `${id}.md`), checkText(text, { today }));
+  const final = checkText(text, { today });
+  fs.writeFileSync(path.join(notesDir(dir), `${id}.md`), final);
   writeIndex(dir);
 }
 
@@ -466,6 +560,10 @@ export {
   importAll,
   indexText,
   isUnread,
+  parseSynonyms,
+  readSynonyms,
+  saveSynonyms,
+  synonymsText,
   PROPOSAL_DAYS,
   STALE_READ_DAYS,
   listNotes,

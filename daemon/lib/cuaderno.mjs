@@ -15,9 +15,12 @@ import {
   notePath,
   propose,
   readReads,
+  readSynonyms,
   recordReads,
   renewNote,
+  saveSynonyms,
   search,
+  synonymsText,
   writeIndex
 } from './memoria.mjs';
 
@@ -57,6 +60,13 @@ setInterval(() => {
   if (lastCount && key !== lastCount) emitMemoria();
   lastCount = key;
 }, Number(process.env.OFFICE_MEMORIA_TICK_MS) || 3600e3).unref();
+// A search or `ver` from a robot (?robot=) counts as a read for the note and for the robot's window.
+function countRead(url, ids) {
+  const name = url.searchParams.get('robot') || '';
+  const r = robots.get(name);
+  const n = recordReads(ids, r ? name : '', r?.startedAt);
+  if (r && n) emit(r);
+}
 // Errors from memoria.mjs carry a status; anything else is a bad request from the caller.
 const fail = (res, e) => send(res, e.status || (e.motivos ? 422 : 400), { error: e.message, motivos: e.motivos });
 
@@ -69,16 +79,25 @@ async function cuadernoApi(req, res, url, parts) {
     // Search from a robot (counts the read) or from anyone with ?q=.
     if (req.method === 'GET' && !sub) {
       const q = url.searchParams.get('q') || '';
-      const results = search(listNotes(), q);
-      const name = url.searchParams.get('robot') || '';
-      const r = robots.get(name);
-      const n = recordReads(
-        results.map(x => x.id),
-        r ? name : '',
-        r?.startedAt
-      );
-      if (r && n) emit(r);
-      return send(res, 200, { q, results });
+      const all = listNotes();
+      const found = search(all, q, undefined, readSynonyms());
+      const ids = found.map(x => x.id);
+      countRead(url, ids);
+      return send(res, 200, { q, results: found });
+    }
+    // One note by id (`office memoria ver <id>`): counts as a read for the robot that asks.
+    if (req.method === 'GET' && sub === 'notas' && id) {
+      const all = listNotes();
+      const note = all.find(n => n.id === id);
+      if (!note) return send(res, 404, { error: `No hay una nota «${id}».` });
+      countRead(url, [id]);
+      return send(res, 200, { nota: note });
+    }
+    // The synonym file the search expands with (the seed while nobody edited it).
+    if (req.method === 'GET' && sub === 'sinonimos') return send(res, 200, { texto: synonymsText() });
+    if (req.method === 'PUT' && sub === 'sinonimos') {
+      saveSynonyms(String((await readBody(req)).texto ?? ''));
+      return send(res, 200, { ok: true });
     }
     if (req.method === 'GET' && sub === 'resumen') return send(res, 200, summary());
     // The page lists and filters without counting reads.

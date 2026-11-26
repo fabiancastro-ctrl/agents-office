@@ -1,8 +1,9 @@
 /* ---------- «Cuaderno»: la memoria compartida de la oficina ---------- */
 // Panel @cuaderno (menú «Más»): Notas (buscador y filtro por tema o alcance), Propuestas (las que mandan los robots y tú
-// apruebas, editas o descartas) y Por revisar (notas con la fecha de `revisar:` vencida). Nada en el mapa. Los avisos
+// apruebas, editas o descartas), Por revisar (notas con la fecha de `revisar:` vencida) y Sinónimos (el archivo que
+// amplía la búsqueda de los robots). Nada en el mapa. Los avisos
 // llegan por el evento {type:'memoria'}; el contador de propuestas sale en la entrada del menú.
-const cuad = { tab: 'notas', q: '', filtro: '', notas: null, propuestas: null, edit: null };
+const cuad = { tab: 'notas', q: '', filtro: '', notas: null, propuestas: null, edit: null, sin: null };
 const cuadNorm = s =>
   String(s ?? '')
     .normalize('NFD')
@@ -29,9 +30,14 @@ function onMemoria(m) {
 }
 async function loadCuaderno() {
   try {
-    const [n, p] = await Promise.all([api('GET', '/api/memoria/notas'), api('GET', '/api/memoria/propuestas')]);
+    const [n, p, y] = await Promise.all([
+      api('GET', '/api/memoria/notas'),
+      api('GET', '/api/memoria/propuestas'),
+      api('GET', '/api/memoria/sinonimos')
+    ]);
     cuad.notas = n.notas;
     cuad.propuestas = p.propuestas;
+    if (!cuad.sinDirty) cuad.sin = y.texto; // do not overwrite what is being typed
   } catch {
     /* toast ya mostrado */
   }
@@ -51,7 +57,7 @@ function cuadRow(n, kind) {
   const id = esc(n.id);
   if (cuad.edit && cuad.edit.kind === kind && cuad.edit.id === n.id)
     return `<div class="inbox-item new cu-edit"><div class="meta-i"><b>${esc(n.titulo)}</b>
-      <label class="note" for="cu-edit">Texto completo de la nota (encabezado y cuerpo)</label>
+      <label class="note" for="cu-edit">Texto completo de la nota (encabezado y cuerpo).</label>
       <textarea id="cu-edit" rows="10" spellcheck="false">${esc(cuad.edit.texto)}</textarea></div>
       <div class="row inbox-acts"><button type="button" class="btn sm primary" data-cu="save" data-kind="${kind}" data-id="${id}">${kind === 'propuesta' ? 'Aprobar con estos cambios' : 'Guardar'}</button><button type="button" class="btn sm" data-cu="cancel">Cancelar</button></div></div>`;
   const body = `<div class="cu-body md-chat">${mdHtml(n.cuerpo)}</div>`;
@@ -72,7 +78,7 @@ function cuadernoPanel() {
   const notas = cuad.notas || [],
     props = cuad.propuestas || [],
     due = notas.filter(n => n.vencida);
-  const tab = ['notas', 'propuestas', 'revisar'].includes(cuad.tab) ? cuad.tab : 'notas';
+  const tab = ['notas', 'propuestas', 'revisar', 'sinonimos'].includes(cuad.tab) ? cuad.tab : 'notas';
   const seg = (v, label, n) =>
     `<label><input type="radio" name="cuadtab" value="${v}" ${tab === v ? 'checked' : ''}>${label} (${n})</label>`;
   let content;
@@ -81,6 +87,10 @@ function cuadernoPanel() {
     content = props.length
       ? props.map(p => cuadRow(p, 'propuesta')).join('')
       : '<p>No hay propuestas. Los robots las mandan con «office memoria proponer» y aquí las apruebas o las descartas.</p>';
+  else if (tab === 'sinonimos')
+    content = `<p class="note">Un grupo por línea, términos separados por comas (puede ser una frase: «pr, pull request»). Buscar uno de ellos también busca los demás. Las líneas con # son comentarios. Se aplica a la siguiente búsqueda de cualquier robot.</p>
+      <textarea id="cu-syn" rows="14" spellcheck="false" aria-label="Sinónimos del cuaderno">${esc(cuad.sin ?? '')}</textarea>
+      <div class="row inbox-acts"><button type="button" class="btn sm primary" data-cu="syn-save">Guardar sinónimos</button></div>`;
   else if (tab === 'revisar') content = due.length ? due.map(n => cuadRow(n, 'nota')).join('') : '<p>Ninguna nota está por revisar.</p>';
   else {
     const temas = [
@@ -111,7 +121,7 @@ function cuadernoPanel() {
       ${shown.length ? shown.map(n => cuadRow(n, 'nota')).join('') : `<p>${notas.length ? 'Ninguna nota coincide.' : 'El cuaderno está vacío. Cuando apruebes propuestas, aparecen aquí.'}</p>`}`;
   }
   return `<div class="dlg-head"><h3>${icon('notebook')} Cuaderno <small>${notas.length || ''}</small></h3><p>Lo que esta oficina sabe y los robots consultan con «office memoria buscar». Los robots proponen; nada entra sin que lo apruebes. Una nota vence a los 3 meses salvo que la renueves.</p></div>
-    <div class="dlg-sec"><div class="seg small" role="radiogroup" aria-label="Sección del cuaderno">${seg('notas', 'Notas', notas.length)}${seg('propuestas', 'Propuestas', props.length)}${seg('revisar', 'Por revisar', due.length)}</div>
+    <div class="dlg-sec"><div class="seg small" role="radiogroup" aria-label="Sección del cuaderno">${seg('notas', 'Notas', notas.length)}${seg('propuestas', 'Propuestas', props.length)}${seg('revisar', 'Por revisar', due.length)}<label><input type="radio" name="cuadtab" value="sinonimos" ${tab === 'sinonimos' ? 'checked' : ''}>Sinónimos</label></div>
     <div class="list">${content}</div></div>`;
 }
 
@@ -125,7 +135,11 @@ PANEL.addEventListener('click', async e => {
   const find = () => (kind === 'propuesta' ? cuad.propuestas : cuad.notas)?.find(n => n.id === id);
   try {
     if (act === 'cancel') cuad.edit = null;
-    else if (act === 'edit') {
+    else if (act === 'syn-save') {
+      await api('PUT', '/api/memoria/sinonimos', { texto: $('#cu-syn', PANEL)?.value ?? '' });
+      cuad.sinDirty = false;
+      toast('Sinónimos guardados', 'notebook');
+    } else if (act === 'edit') {
       const n = find();
       if (n) cuad.edit = { kind, id, texto: cuadText(n) };
     } else if (act === 'save') {
@@ -151,6 +165,7 @@ PANEL.addEventListener('click', async e => {
     /* toast ya mostrado */
   }
   if (act === 'cancel' || act === 'edit') return renderPanel();
+  if (act === 'syn-save') cuad.sin = null;
   loadCuaderno();
 });
 PANEL.addEventListener('change', e => {
@@ -165,6 +180,11 @@ PANEL.addEventListener('change', e => {
   }
 });
 PANEL.addEventListener('input', e => {
+  if (st.selected === '@cuaderno' && e.target.id === 'cu-syn') {
+    cuad.sin = e.target.value;
+    cuad.sinDirty = true; // a reload from the server must not overwrite the text being typed
+    return;
+  }
   if (st.selected !== '@cuaderno' || e.target.id !== 'cu-q') return;
   cuad.q = e.target.value;
   schedulePanel();
