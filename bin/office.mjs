@@ -606,7 +606,7 @@ async function memoria(sub, rest, fl) {
     const hecho = rest.join(' ').trim() || (await readStdin());
     if (typeof fl.titulo !== 'string' || !hecho)
       die(
-        'Uso: office memoria proponer --titulo "…" [--tema "a, b"] [--alcance oficina] [--porque "…"] [--cuando "…"] "<el hecho>" (o el hecho por la entrada estándar)'
+        'Uso: office memoria proponer --titulo "…" [--tema "a, b"] [--alcance oficina] [--porque "…"] [--cuando "…"] [--avisar "gh pr merge, git push"] "<el hecho>" (o el hecho por la entrada estándar)'
       );
     const r = await call('POST', '/api/memoria/propuestas', {
       titulo: fl.titulo,
@@ -614,6 +614,7 @@ async function memoria(sub, rest, fl) {
       alcance: typeof fl.alcance === 'string' ? fl.alcance : 'oficina',
       porque: typeof fl.porque === 'string' ? fl.porque : '',
       cuando: typeof fl.cuando === 'string' ? fl.cuando : '',
+      avisar: typeof fl.avisar === 'string' ? fl.avisar : '',
       hecho,
       robot
     });

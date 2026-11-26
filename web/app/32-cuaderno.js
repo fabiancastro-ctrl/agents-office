@@ -11,7 +11,7 @@ const cuadNorm = s =>
     .toLowerCase();
 // The raw note (what the edit box shows and the API stores) rebuilt from its fields.
 const cuadText = n =>
-  `---\ntitulo: ${n.titulo}\ntema: ${n.tema}\nalcance: ${n.alcance}\nautor: ${n.autor}\ncreada: ${n.creada}\nrevisar: ${n.revisar}\n---\n${n.cuerpo}\n`;
+  `---\ntitulo: ${n.titulo}\ntema: ${n.tema}\nalcance: ${n.alcance}\nautor: ${n.autor}\ncreada: ${n.creada}\nrevisar: ${n.revisar}${n.avisar?.length ? `\navisar: ${n.avisar.join(', ')}` : ''}\n---\n${n.cuerpo}\n`;
 
 function renderCuadBadge() {
   const n = (st.memoria?.propuestas || 0) + (st.memoria?.porRevisar || 0); // proposals to decide + notes past their review day
@@ -46,6 +46,10 @@ async function loadCuaderno() {
 
 const cuadMeta = n =>
   `<div class="pathx">${n.tema ? `${esc(n.tema)} · ` : ''}${esc(n.alcance)}${n.autor ? ` · ${esc(n.autor)}` : ''}${n.revisar ? ` · revisar ${esc(n.revisar)}` : ''}${n.lecturas === undefined ? '' : n.lecturas ? ` · leída ${n.lecturas} ${n.lecturas === 1 ? 'vez' : 'veces'}${n.ultimaLectura ? `, la última el ${esc(n.ultimaLectura)}` : ''}` : ' · nunca leída'}</div>${
+    n.avisar?.length
+      ? `<div class="pathx">Avisa al robot si su comando o skill tiene: ${n.avisar.map(a => `<code>${esc(a)}</code>`).join(', ')}</div>`
+      : ''
+  }${
     n.parecidas?.length
       ? `<div class="note cu-dup">Se parece a ${n.parecidas.map(p => `«${esc(p.titulo)}»`).join(', ')}: revisa que no sea un duplicado antes de aprobar.</div>`
       : ''
@@ -57,7 +61,7 @@ function cuadRow(n, kind) {
   const id = esc(n.id);
   if (cuad.edit && cuad.edit.kind === kind && cuad.edit.id === n.id)
     return `<div class="inbox-item new cu-edit"><div class="meta-i"><b>${esc(n.titulo)}</b>
-      <label class="note" for="cu-edit">Texto completo de la nota (encabezado y cuerpo).</label>
+      <label class="note" for="cu-edit">Texto completo de la nota (encabezado y cuerpo). Opcional en el encabezado: «avisar: gh pr merge, git push» para que la oficina recuerde la nota al robot cuando su comando (o skill) lo contenga.</label>
       <textarea id="cu-edit" rows="10" spellcheck="false">${esc(cuad.edit.texto)}</textarea></div>
       <div class="row inbox-acts"><button type="button" class="btn sm primary" data-cu="save" data-kind="${kind}" data-id="${id}">${kind === 'propuesta' ? 'Aprobar con estos cambios' : 'Guardar'}</button><button type="button" class="btn sm" data-cu="cancel">Cancelar</button></div></div>`;
   const body = `<div class="cu-body md-chat">${mdHtml(n.cuerpo)}</div>`;

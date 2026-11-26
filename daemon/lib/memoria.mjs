@@ -11,7 +11,7 @@ const REVIEW_MONTHS = 3; // default `revisar:` = creada + 3 months (decision of 
 const MAX_BODY = 2000; // one fact per note: short on purpose
 const MAX_RESULTS = 5; // one full note plus four titles is what the CLI prints (decision of 2026-11-26)
 
-const FIELDS = ['titulo', 'tema', 'alcance', 'autor', 'creada', 'revisar'];
+const FIELDS = ['titulo', 'tema', 'alcance', 'autor', 'creada', 'revisar', 'avisar'];
 
 // Lowercase, no accents: the base of every comparison (search, duplicates).
 const norm = s =>
@@ -43,6 +43,18 @@ function addMonths(day, n = REVIEW_MONTHS) {
   const last = new Date(t.getFullYear(), t.getMonth() + 1, 0).getDate();
   return localDay(new Date(t.getFullYear(), t.getMonth(), Math.min(d, last)));
 }
+
+// `avisar:` = texts that, found in a Bash command (or a Skill name), make the office remind the note to the robot.
+const MAX_AVISAR = 10;
+const MIN_AVISAR = 3;
+const parseAvisar = v => [
+  ...new Set(
+    String(v ?? '')
+      .split(',')
+      .map(t => t.replace(/\s+/g, ' ').trim().toLowerCase())
+      .filter(Boolean)
+  )
+];
 
 const ALCANCE_RE = /^(oficina|sala:[\w-]+|repo:[\w.-]+)$/;
 
@@ -84,15 +96,25 @@ function normalizeNote(text, { autor, today = localDay() } = {}) {
   if (meta.revisar && !DAY_RE.test(meta.revisar)) throw new Error('«revisar:» debe ser una fecha AAAA-MM-DD.');
   meta.revisar ||= addMonths(meta.creada);
   meta.tema ||= '';
+  if (meta.avisar) {
+    const list = parseAvisar(meta.avisar);
+    if (!list.length || list.length > MAX_AVISAR) throw new Error(`«avisar:» lleva de 1 a ${MAX_AVISAR} textos separados por comas.`);
+    const short = list.find(t => t.length < MIN_AVISAR);
+    if (short)
+      throw new Error(
+        `«avisar:» tiene un texto muy corto («${short}»): usa al menos ${MIN_AVISAR} caracteres para no avisar a cada comando.`
+      );
+    meta.avisar = list.join(', ');
+  } else delete meta.avisar;
   return { meta, body };
 }
 
 // The note a robot proposes from separate fields (what `office memoria proponer` sends).
-function buildNote({ titulo, tema, alcance, autor, hecho, porque, cuando }, today = localDay()) {
+function buildNote({ titulo, tema, alcance, autor, hecho, porque, cuando, avisar }, today = localDay()) {
   const lines = [String(hecho ?? '').trim()];
   if (porque) lines.push(`**Por qué:** ${String(porque).trim()}`);
   if (cuando) lines.push(`**Cuándo aplica:** ${String(cuando).trim()}`);
-  return normalizeNote(serializeNote({ titulo, tema, alcance: alcance || 'oficina', autor, creada: today }, lines.join('\n')), {
+  return normalizeNote(serializeNote({ titulo, tema, alcance: alcance || 'oficina', autor, creada: today, avisar }, lines.join('\n')), {
     today
   });
 }
@@ -198,6 +220,7 @@ function readEntries(folder, today) {
       creada: meta.creada || '',
       revisar,
       vencida: !!revisar && revisar < today,
+      avisar: parseAvisar(meta.avisar),
       cuerpo: body
     });
   }
@@ -355,6 +378,42 @@ function search(notes, q, limit = MAX_RESULTS, groups = []) {
     .sort((x, y) => y.score - x.score || x.n.titulo.localeCompare(y.n.titulo))
     .slice(0, limit)
     .map(s => s.n);
+}
+
+/* ---------- reminders ---------- */
+
+// Notes whose `avisar:` has a text found in `text` (a Bash command or a Skill name). The text must start the match at a word
+// edge («aws» is found in «aws s3 ls», not in «laws»). Order: note id, so the choice is stable.
+function notesFor(notes, text) {
+  const t = norm(text);
+  if (!t.trim()) return [];
+  return notes
+    .filter(n => n.avisar?.some(a => new RegExp(`(?:^|[^a-z0-9ñ_-])${norm(a).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`).test(t)))
+    .sort((x, y) => x.id.localeCompare(y.id));
+}
+// listNotes for the hook: it runs on every Bash call, so the parsed notes are cached by the files' mtime and size.
+const notesCache = new Map();
+function notesForHook(dir = MEMORIA_DIR, today = localDay()) {
+  let sig = '';
+  try {
+    sig = fs
+      .readdirSync(notesDir(dir))
+      .filter(f => f.endsWith('.md'))
+      .sort()
+      .map(f => {
+        const s = fs.statSync(path.join(notesDir(dir), f));
+        return `${f}:${s.mtimeMs}:${s.size}`;
+      })
+      .join('|');
+  } catch {
+    return [];
+  }
+  const key = `${sig}@${today}`,
+    hit = notesCache.get(dir);
+  if (hit?.key === key) return hit.value;
+  const value = listNotes(dir, today);
+  notesCache.set(dir, { key, value });
+  return value;
 }
 
 /* ---------- reads (cheap groundwork for «which notes does nobody read») ---------- */
@@ -560,6 +619,8 @@ export {
   importAll,
   indexText,
   isUnread,
+  notesFor,
+  notesForHook,
   parseSynonyms,
   readSynonyms,
   saveSynonyms,

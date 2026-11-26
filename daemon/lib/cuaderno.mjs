@@ -115,7 +115,8 @@ async function cuadernoApi(req, res, url, parts) {
           autor: robot ? `robot ${robot}` : 'robot',
           hecho: b.hecho,
           porque: b.porque,
-          cuando: b.cuando
+          cuando: b.cuando,
+          avisar: b.avisar
         });
         console_('cuaderno', 'propuesta', `${robot || '?'}: ${r.id}`);
         emitMemoria();

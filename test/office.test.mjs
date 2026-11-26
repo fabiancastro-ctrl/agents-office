@@ -2922,6 +2922,75 @@ test('cuaderno: a robot proposes by CLI, Fabian approves, the search finds it an
   }
 });
 
+test('cuaderno: a Bash command that matches avisar gets one reminder per robot, as information, and it counts as a read', async () => {
+  const o = await startOffice();
+  try {
+    const bin = path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'bin', 'office.mjs');
+    const cli = (args, robot = 'uno') =>
+      execFileSync(process.execPath, [bin, 'memoria', ...args], {
+        env: { ...process.env, OFFICE_PORT: String(o.port), OFFICE_ROBOT: robot },
+        encoding: 'utf8'
+      });
+    const dir = path.join(o.data, 'memoria', 'notas');
+    fs.mkdirSync(dir, { recursive: true });
+    const write = (id, avisar, body) =>
+      fs.writeFileSync(
+        path.join(dir, `${id}.md`),
+        `---\ntitulo: Titulo ${id}\ntema: prueba\ncreada: 2026-11-26\nrevisar: 2027-02-26${avisar ? `\navisar: ${avisar}` : ''}\n---\n${body}`
+      );
+    write('ramas', 'git rebase, gh pr update-branch', 'No tocar ramas ajenas.');
+    write('hermana', '', 'Nota enlazada, con cuerpo largo que no debe viajar en el aviso.');
+    write('nube', 'terraform apply', 'Cuidado con la nube.');
+    write('otra', 'terraform apply', 'Otra de la nube.');
+    write('tercera', 'terraform apply', 'Tercera de la nube.');
+    assert.equal((await o.api('POST', '/api/robots', libre('uno'))).status, 201);
+    assert.equal((await o.api('POST', '/api/robots', libre('dos'))).status, 201);
+    const pre = (robot, tool_name, tool_input) => o.hook(robot, { hook_event_name: 'PreToolUse', tool_name, tool_input });
+    // no match: the answer is the same as before (nothing)
+    assert.equal(await pre('uno', 'Bash', { command: 'git status' }), null);
+    // match: one line with titles, never the body, and no permission decision
+    const hit = await pre('uno', 'Bash', { command: 'git rebase main' });
+    assert.equal(hit.hookSpecificOutput.hookEventName, 'PreToolUse');
+    assert.match(hit.hookSpecificOutput.additionalContext, /Cuaderno: antes de esto, «Titulo ramas» \(office memoria ver ramas\)/);
+    assert.ok(!/No tocar ramas ajenas/.test(hit.hookSpecificOutput.additionalContext), 'titles only');
+    assert.equal(hit.hookSpecificOutput.permissionDecision, undefined, 'information, never a permission');
+    // once per robot and note
+    assert.equal(await pre('uno', 'Bash', { command: 'git rebase main' }), null);
+    // another robot has its own memory of what it saw
+    assert.match((await pre('dos', 'Bash', { command: 'git rebase main' })).hookSpecificOutput.additionalContext, /Titulo ramas/);
+    // at most 2 notes per call; the third waits for the next matching command
+    const two = (await pre('uno', 'Bash', { command: 'terraform apply' })).hookSpecificOutput.additionalContext;
+    assert.equal((two.match(/office memoria ver/g) || []).length, 2);
+    assert.match((await pre('uno', 'Bash', { command: 'cd x && terraform apply' })).hookSpecificOutput.additionalContext, /ver tercera/);
+    // other tools do not trigger it, and a Skill is matched by its name
+    assert.equal(await pre('dos', 'Read', { file_path: '/tmp/terraform apply' }), null);
+    write('skill', 'nr-pr-review', 'Una vez por PR.');
+    assert.match((await pre('dos', 'Skill', { skill: 'nr-pr-review' })).hookSpecificOutput.additionalContext, /ver skill/);
+    // a new session (or /clear) forgets what it saw
+    await o.hook('dos', { hook_event_name: 'SessionStart', source: 'clear', session_id: 's-dos' });
+    assert.match((await pre('dos', 'Bash', { command: 'git rebase main' })).hookSpecificOutput.additionalContext, /Titulo ramas/);
+    // the reminders count as reads, for the note and for the robot window
+    await waitFor(async () => (await o.robot('uno')).notasLeidas === 4, { what: 'the reminders counted in the robot window' });
+    const reads = JSON.parse(fs.readFileSync(path.join(o.data, 'memoria', 'lecturas.json'), 'utf8'));
+    assert.equal(reads.notas.ramas, 3);
+    // `ver` opens one note; the short search format prints one full note and the rest as lines
+    const ver = cli(['ver', 'ramas']);
+    assert.match(ver, /No tocar ramas ajenas/);
+    assert.throws(() => cli(['ver', 'no-existe']), /No hay una nota/);
+    const found = cli(['buscar', 'prueba']);
+    assert.match(found, /^5 notas/);
+    assert.equal((found.match(/^## /gm) || []).length, 1, 'only the best note comes in full');
+    assert.match(found, /Titulo \w+ · prueba · \w+/, 'the others are one line: title · tema · id');
+    assert.equal((cli(['buscar', 'prueba', '--todo']).match(/^## /gm) || []).length, 5, '--todo keeps the full format');
+    // synonyms: the page edits them and the search expands with them
+    assert.match((await o.api('GET', '/api/memoria/sinonimos')).body.texto, /merge/);
+    assert.equal((await o.api('PUT', '/api/memoria/sinonimos', { texto: 'cloud, nube' })).status, 200);
+    assert.match(cli(['buscar', 'cloud']), /Cuidado con la nube|Otra de la nube|Tercera de la nube/);
+  } finally {
+    await o.stop();
+  }
+});
+
 test('accounts: a reading saved by one office shows up in another office of the same building', async () => {
   const a = await startOffice({ accounts: ['b'], usage: { b: { s: 1, w: 37 } } });
   const at = Date.now(),

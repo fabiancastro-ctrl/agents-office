@@ -486,3 +486,62 @@ test('console liveness: a dead pane or a foreground shell means claude is gone; 
   assert.deepEqual(m.get('dos'), { dead: '1', command: 'zsh' });
   assert.equal(m.size, 2);
 });
+
+test('notebook: avisar parses, validates and matches a Bash command or a Skill name at a word edge', async () => {
+  const m = await import('../daemon/lib/memoria.mjs');
+  const dir = memDir();
+  const today = '2026-11-26';
+  const note = (id, titulo, avisar) => {
+    fs.mkdirSync(path.join(dir, 'notas'), { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, 'notas', `${id}.md`),
+      `---\ntitulo: ${titulo}\ncreada: ${today}\nrevisar: 2027-02-26${avisar ? `\navisar: ${avisar}` : ''}\n---\nCuerpo ${id}.`
+    );
+  };
+  note('ramas', 'No tocar la rama de un PR ajeno', 'git push --force, git rebase , gh pr update-branch');
+  note('nube', 'Cuidado con AWS', 'aws , terraform apply');
+  note('sin-aviso', 'Sin aviso');
+  const notes = m.listNotes(dir, today);
+  assert.deepEqual(notes.find(n => n.id === 'ramas').avisar, ['git push --force', 'git rebase', 'gh pr update-branch']);
+  assert.deepEqual(notes.find(n => n.id === 'sin-aviso').avisar, []);
+  const ids = t => m.notesFor(notes, t).map(n => n.id);
+  assert.deepEqual(ids('cd x && git push --force origin feat'), ['ramas']);
+  assert.deepEqual(ids('GIT REBASE main'), ['ramas'], 'no case');
+  assert.deepEqual(ids('aws s3 ls && terraform apply'), ['nube']);
+  assert.deepEqual(ids('echo laws of motion'), [], 'the text must start at a word edge');
+  assert.deepEqual(ids('git push origin main'), [], 'a plain push is not --force');
+  assert.deepEqual(ids('git rebase && aws sts get-caller-identity'), ['nube', 'ramas'], 'ordered by id');
+  assert.deepEqual(ids(''), []);
+  assert.deepEqual(ids(undefined), []);
+  // regex characters in a text are literal
+  note('re', 'Regex', 'make (test)+, a.b*');
+  assert.deepEqual(
+    m.notesFor(m.listNotes(dir, today), 'make (test)+ now').map(n => n.id),
+    ['re']
+  );
+  assert.deepEqual(
+    m.notesFor(m.listNotes(dir, today), 'xmake').map(n => n.id),
+    []
+  );
+  // validation when a note is written: a text too short would warn on every command
+  assert.throws(() => m.checkText('---\ntitulo: T\navisar: gh, git push\n---\ncuerpo'), /muy corto/);
+  assert.throws(
+    () => m.checkText(`---\ntitulo: T\navisar: ${Array.from({ length: 11 }, (_, i) => `texto ${i}`).join(', ')}\n---\ncuerpo`),
+    /1 a 10/
+  );
+  assert.match(m.checkText('---\ntitulo: T\navisar: Git Push,  git push , gh pr merge\n---\ncuerpo'), /avisar: git push, gh pr merge/);
+  // the hook reads through a cache that notices a changed note
+  assert.deepEqual(
+    m.notesFor(m.notesForHook(dir, today), 'aws s3').map(n => n.id),
+    ['nube']
+  );
+  note('nube', 'Cuidado con AWS', 'kubectl');
+  assert.deepEqual(
+    m.notesFor(m.notesForHook(dir, today), 'aws s3').map(n => n.id),
+    []
+  );
+  assert.deepEqual(
+    m.notesFor(m.notesForHook(dir, today), 'kubectl get pods').map(n => n.id),
+    ['nube']
+  );
+});

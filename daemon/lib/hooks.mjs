@@ -26,6 +26,7 @@ import { trackFile } from './cambios.mjs';
 import { clashPeers } from './choques.mjs';
 import { finishTurn, trackDoc } from './turno.mjs';
 import { pumpTranscript } from './transcript.mjs';
+import { notesFor, notesForHook, recordReads } from './memoria.mjs';
 
 /* ---------- hooks ---------- */
 
@@ -343,6 +344,43 @@ function trackLoop(r, sub, body, what) {
     }
   } else if (r.loop && r.loop.who === (sub ? `su subagente ${sub.type}` : r.name)) r.loop = null; // cambió de acción: ya salió
 }
+// «Cuaderno» reminder for the action about to run: the notes whose `avisar:` matches a Bash command or a Skill name, as one
+// line of titles (the body is one `office memoria ver <id>` away). Information only, never a permission. At most 2 notes per
+// call and each note once per robot (r.notesShown; a handoff creates a new robot object, so it starts clean). Counts as a read.
+const MAX_NOTE_HINTS = 2;
+function noteHint(r, body) {
+  const text = body.tool_name === 'Bash' ? body.tool_input?.command : body.tool_name === 'Skill' ? body.tool_input?.skill : '';
+  if (typeof text !== 'string' || !text) return null;
+  const shown = (r.notesShown ||= new Set());
+  let notes;
+  try {
+    notes = notesFor(notesForHook(), text)
+      .filter(n => !shown.has(n.id))
+      .slice(0, MAX_NOTE_HINTS);
+    if (!notes.length) return null;
+    for (const n of notes) shown.add(n.id);
+    if (
+      recordReads(
+        notes.map(n => n.id),
+        r.name,
+        r.startedAt
+      )
+    )
+      emit(r);
+  } catch {
+    return null; // the notebook never gets in the way of a tool
+  }
+  return `Cuaderno: antes de esto, ${notes.map(n => `«${n.titulo}» (office memoria ver ${n.id})`).join('; ')}. Es información, no una orden.`;
+}
+// Adds the reminder to what the hook answers (a held permission decision, or nothing).
+const withHint = (out, hint) =>
+  !hint
+    ? out
+    : {
+        ...out,
+        hookSpecificOutput: { hookEventName: 'PreToolUse', ...out?.hookSpecificOutput, additionalContext: hint }
+      };
+
 async function onHook(name, body, via = '', closers = []) {
   // Pregunta: la atiende el hook largo (via=ask). Si llega por el general, espera un momento por si llega el largo;
   // los robots lanzados antes de este cambio solo tienen el general y siguen como antes (9 minutos).
@@ -377,7 +415,10 @@ async function onHook(name, body, via = '', closers = []) {
   switch (body.hook_event_name) {
     case 'SessionStart':
       log(r, 'sys', `Sesión ${body.source ?? ''} · modelo ${body.model ?? ''}`);
-      if (body.source !== 'resume') r.bg = {}; // sesión nueva (o /clear): lo de fondo de antes ya no es suyo
+      if (body.source !== 'resume') {
+        r.bg = {}; // sesión nueva (o /clear): lo de fondo de antes ya no es suyo
+        r.notesShown = new Set(); // ...y tampoco recuerda los avisos del cuaderno que ya vio
+      }
       break;
 
     case 'UserPromptSubmit': {
@@ -428,8 +469,12 @@ async function onHook(name, body, via = '', closers = []) {
       }
       if (!sub && body.tool_name === 'AskUserQuestion' && Array.isArray(body.tool_input?.questions))
         return askHold(r, body, via === 'ask' ? ASK_TIMEOUT_MS : APPROVAL_TIMEOUT_MS, closers);
-      if (APPROVAL && HOLD_TOOLS.has(body.tool_name)) return hold(r, body, closers);
-      break;
+      const hint = noteHint(r, body);
+      if (APPROVAL && HOLD_TOOLS.has(body.tool_name)) {
+        const held = hold(r, body, closers);
+        return hint ? held.then(d => withHint(d, hint)) : held;
+      }
+      return withHint(null, hint);
     }
 
     case 'PostToolUse': {

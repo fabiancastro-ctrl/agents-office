@@ -11,6 +11,7 @@ Propón solo si lo aprendiste en esta tarea y a otro robot le ahorraría tiempo 
   --porque "la razón" --cuando "cuándo aplica y cuándo no" "el hecho, en una o dos frases"
 ```
 
+- `--avisar "gh pr merge, git push"` es opcional: la oficina te recuerda la nota (solo su título) cuando un robot va a correr un comando Bash, o un skill, que contenga alguno de esos textos (mínimo 3 caracteres, hasta 10). Úsalo solo si la nota evita un error en una acción concreta; el aviso llega una vez por robot y es información, no un permiso.
 - `--alcance` es opcional: `oficina` (por defecto), `sala:<id>` o `repo:<nombre>`.
 - Si no pasas el hecho como último argumento, se lee de la entrada estándar.
 - Una nota, un solo hecho, corto (máximo 2000 caracteres), con su **Por qué** y **Cuándo aplica**.
@@ -24,3 +25,4 @@ Propón solo si lo aprendiste en esta tarea y a otro robot le ahorraría tiempo 
 - `<office> memoria buscar "<palabras>"` trae la mejor nota completa y, de la 2.ª a la 5.ª, una línea cada una (título · tema · id). La búsqueda entiende sinónimos (los edita Fabian) y palabras de la misma raíz («fusionado» encuentra «fusionar»).
 - `<office> memoria ver <id>` abre una nota completa, por ejemplo una de «Ver también» o de las líneas de la búsqueda.
 - `<office> memoria buscar "<palabras>" --todo` imprime el cuerpo de todas (hasta 5): úsalo solo si de verdad los necesitas.
+- A veces, antes de un comando, la oficina te muestra una línea «Cuaderno: antes de esto, «título» (office memoria ver id)»: es el aviso de una nota con `avisar:`. Léela con `ver` si te toca esa acción.
