@@ -582,3 +582,48 @@ test('notebook: [[id]] links are validated on approval, listed in INDICE.md and 
     []
   );
 });
+
+test('«!comando» sugerido por un robot: detección de recuadros en web/app/12-panel.js', async () => {
+  const vm = await import('node:vm');
+  const src = fs.readFileSync(new URL('../web/app/12-panel.js', import.meta.url), 'utf8');
+  const code = src.slice(src.indexOf('// cmd-boxes:start'), src.indexOf('// cmd-boxes:end'));
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  const ctx = vm.createContext({ esc, icon: n => `<svg ${n}/>` });
+  vm.runInContext(`${code}\nthis.cmdBoxes = cmdBoxes; this.cmdSent = cmdSent; this.cmdSending = cmdSending; this.cmdKey = cmdKey;`, ctx);
+  const cmds = h => [...ctx.cmdBoxes(h).matchAll(/data-cmd="([^"]*)"/g)].map(m => m[1].replace(/&amp;/g, '&').replace(/&quot;/g, '"'));
+  // inline code, with and without a space after «!»
+  assert.deepEqual(cmds('<p>Corre <code>! rm -r /x</code> y <code>!ls</code></p>'), ['! rm -r /x', '!ls']);
+  // one-line code block (with language, trailing newline); several lines is not a command
+  assert.deepEqual(cmds('<pre><code class="language-sh">! gh pr merge 12 -R o/r --squash\n</code></pre>'), [
+    '! gh pr merge 12 -R o/r --squash'
+  ]);
+  assert.deepEqual(cmds('<pre><code>! a\n! b\n</code></pre>'), []);
+  assert.deepEqual(cmds('<pre><code>! a\n</code></pre><p>luego <code>!b</code></p>'), ['! a', '!b']);
+  // paragraph lines starting with «! » (outside code), also after a <br>; entities are decoded
+  assert.deepEqual(cmds('<p>Haz esto:<br>\n! echo &quot;a&quot; &amp;&amp; ls</p>'), ['! echo "a" && ls']);
+  // not commands: exclamations mid-sentence, no space, images, code that merely contains «!», plain code
+  assert.deepEqual(cmds('<p>¡Listo! Funciona! ok</p>'), []);
+  assert.deepEqual(cmds('<p>!sin espacio fuera de código</p>'), []);
+  assert.deepEqual(cmds('<p>!<img src="x"></p>'), []);
+  assert.deepEqual(cmds('<p>usa <code>a ! b</code> y <code>ls</code></p>'), []);
+  assert.deepEqual(cmds('<pre><code>echo hi\n</code></pre>'), []);
+  // send state (survives repaints because it is rebuilt from the maps): idle -> sending (disabled) -> sent («Otra vez»)
+  const html = '<p><code>! gh pr merge 12</code></p>',
+    ck = 'bot|2026-11-26T20:00:00Z',
+    key = ctx.cmdKey(ck, '! gh pr merge 12');
+  let b = ctx.cmdBoxes(html, ck);
+  assert.ok(b.includes('data-cmd="! gh pr merge 12"') && !b.includes('disabled') && !b.includes('Enviado'), b);
+  ctx.cmdSending.add(key);
+  b = ctx.cmdBoxes(html, ck);
+  assert.ok(b.includes('disabled') && b.includes('Enviando'), b);
+  ctx.cmdSending.delete(key);
+  ctx.cmdSent.set(key, '15:40');
+  b = ctx.cmdBoxes(html, ck);
+  assert.ok(b.includes('✓ Enviado 15:40') && b.includes('Otra vez') && b.includes('class="cmd-box sent"') && !b.includes('disabled'), b);
+  assert.ok(!ctx.cmdBoxes(html, 'bot|otro-mensaje').includes('Enviado'), 'the state is per message');
+  assert.ok(!ctx.cmdBoxes(html, 'otro|2026-11-26T20:00:00Z').includes('Enviado'), 'and per robot');
+  // the command only travels escaped in the attribute: no injected markup
+  const out = ctx.cmdBoxes('<p><code>! echo &quot;&gt;&lt;img src=x onerror=1&gt;&quot;</code></p>');
+  assert.ok(!out.includes('<img'), out);
+  assert.ok(out.includes('class="cmd-go"') && out.includes('title="Enviar este comando a su consola"'));
+});

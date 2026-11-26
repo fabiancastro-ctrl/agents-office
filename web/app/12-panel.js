@@ -160,6 +160,74 @@ function copyable(h) {
     )
     .join('<hr>');
 }
+// cmd-boxes:start
+// Terminal commands a robot suggests («! gh pr merge 12 …»): shown in a box with a ▶ button that sends the command to
+// the robot's console. Works on the already sanitized HTML (so mdHtml's cache is untouched); the command lives in an
+// escaped data-cmd attribute and is read from there on click. Detected: an inline code span, a one-line code block or a
+// line of a paragraph (outside code) that starts with «!». A «!» in the middle of a sentence or «![img]» is not one.
+const htmlUnesc = s => s.replace(/&(amp|lt|gt|quot|#39);/g, (m, k) => ({ amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'" })[k]);
+const htmlText = s => htmlUnesc(s.replace(/<[^>]*>/g, ''));
+const CMD_RE = /^!\s*\S/;
+// Send state per command, kept in memory (like openTools) so it survives panel repaints. Key: robot|message time + command.
+const cmdSent = new Map(); // key -> «HH:MM» it was sent
+const cmdSending = new Set(); // keys with a POST in flight
+const cmdKey = (ck, cmd) => `${ck}\n${cmd}`;
+// state: '' (idle), 'fail' (last attempt failed, enabled again); sending/sent come from the two collections above.
+function cmdBox(cmd, tag, ck = '', extra = '', state = '') {
+  const k = cmdKey(ck, cmd),
+    sent = cmdSent.get(k),
+    busy = cmdSending.has(k);
+  const at = `data-cmd="${esc(cmd)}" data-ck="${esc(ck)}"`;
+  const btn = sent
+    ? `<button type="button" class="cmd-go again" ${at} title="Enviar de nuevo este comando a su consola">${icon('repeat')} Otra vez</button>`
+    : `<button type="button" class="cmd-go${busy ? ' busy' : ''}" ${at}${busy ? ' disabled' : ''} title="Enviar este comando a su consola" aria-label="Enviar este comando a su consola">${icon(busy ? 'hourglass' : 'play')}</button>`;
+  const note = sent
+    ? `<small class="cmd-st ok">✓ Enviado ${esc(sent)}</small>`
+    : busy
+      ? '<small class="cmd-st">Enviando…</small>'
+      : state === 'fail'
+        ? '<small class="cmd-st bad">✗ No se envió</small>'
+        : '';
+  return `<${tag} class="cmd-box${extra}${sent ? ' sent' : ''}${busy ? ' busy' : ''}${state === 'fail' ? ' failed' : ''}"><code>${esc(cmd)}</code>${note}${btn}</${tag}>`;
+}
+function cmdBoxes(h, ck = '') {
+  if (!h.includes('!')) return h;
+  return h
+    .split(/(<pre>[\s\S]*?<\/pre>)/)
+    .map((seg, i) => {
+      if (i % 2) {
+        const m = /^<pre><code[^>]*>([\s\S]*?)<\/code><\/pre>$/.exec(seg);
+        const code = m ? htmlUnesc(m[1]).replace(/\n+$/, '') : '';
+        return m && !code.includes('\n') && CMD_RE.test(code.trim()) ? cmdBox(code.trim(), 'div', ck) : seg;
+      }
+      return seg
+        .replace(/<code>([^<]*)<\/code>/g, (all, t) => {
+          const cmd = htmlUnesc(t).trim();
+          return !cmd.includes('\n') && CMD_RE.test(cmd) ? cmdBox(cmd, 'span', ck) : all;
+        })
+        .replace(
+          /<p>([\s\S]*?)<\/p>/g,
+          (all, inner) =>
+            `<p>${inner
+              .split(/(<br\s*\/?>\n?)/)
+              .map((line, j) => {
+                const cmd = j % 2 || line.includes('cmd-box') ? '' : htmlText(line).trim();
+                return cmd && /^\s*!/.test(line) && /^!\s+\S/.test(cmd) ? cmdBox(cmd, 'span', ck, ' cmd-line') : line;
+              })
+              .join('')}</p>`
+        );
+    })
+    .join('');
+}
+// cmd-boxes:end
+// Repaint the boxes of one command in place (the click feedback); a later renderLog draws the same state from the maps.
+function cmdRefresh(ck, cmd, state = '') {
+  for (const b of PANEL.querySelectorAll('.cmd-box')) {
+    const g = b.querySelector('[data-cmd]');
+    if (g?.dataset.ck === ck && g.dataset.cmd === cmd)
+      b.outerHTML = cmdBox(cmd, b.nodeName.toLowerCase(), ck, b.classList.contains('cmd-line') ? ' cmd-line' : '', state);
+  }
+}
 const mdToChat = t =>
   t
     .replace(/\*\*(.+?)\*\*/g, '*$1*')
@@ -175,7 +243,7 @@ function toChat(root) {
   };
   const walk = n => {
     if (n.nodeType === 3) return n.nodeValue.replace(/\n/g, ' ');
-    if (n.nodeType !== 1 || n.classList.contains('cp-btn')) return '';
+    if (n.nodeType !== 1 || n.classList.contains('cp-btn') || n.classList.contains('cmd-go') || n.classList.contains('cmd-st')) return '';
     const kids = () => [...n.childNodes].map(walk).join(''),
       t = n.tagName.toLowerCase();
     switch (t) {
@@ -278,7 +346,7 @@ function cleanHtml(root) {
   ]);
   const out = n => {
     if (n.nodeType === 3) return esc(n.nodeValue);
-    if (n.nodeType !== 1 || n.classList.contains('cp-btn')) return '';
+    if (n.nodeType !== 1 || n.classList.contains('cp-btn') || n.classList.contains('cmd-go') || n.classList.contains('cmd-st')) return '';
     const inner = [...n.childNodes].map(out).join('');
     if (!KEEP.has(n.tagName)) return inner;
     if (n.tagName === 'PRE' && isMsgBlock(n))
@@ -358,7 +426,7 @@ function logRow(l, robot, i, interim) {
   const who = l.who || (l.kind === 'agent' && robot) || KIND_LABEL[l.kind] || l.kind;
   const pasted = hasPaste(l.text) ? ' <i class="pasted">pegado</i>' : '',
     text = unwrapPaste(l.text);
-  const body = md ? (l.kind === 'agent' ? copyable(mdHtml(text)) : mdHtml(text)) : '';
+  const body = md ? (l.kind === 'agent' ? copyable(cmdBoxes(mdHtml(text), `${robot}|${l.at}`)) : mdHtml(text)) : '';
   const av = l.kind === 'agent' ? avatarOf(l.kind === 'agent' && !l.who ? robot : l.who) : '';
   // Office notes to the robot («[Oficina] Resultado de…», relevo, despertador) are long and not yours: one folded line,
   // opened with a click. The open ones survive panel repaints like tool groups (same set, keyed by time).

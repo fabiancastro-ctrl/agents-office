@@ -2281,3 +2281,19 @@ html.hc .rt-cal{box-shadow:0 0 0 1.5px #2b2218}
 /* ---------- sala-anim: animación al entrar a una sala (se quita con 33-animacion-sala.js) ---------- */
 .sroom.opening .sdoor{transform:perspective(260px) rotateY(-72deg)}
 .sroom.opening{border-color:var(--amber)}
+/* «!comando» sugerido por el robot: recuadro estilo terminal con ▶ que lo envía a su consola */
+.md-chat .cmd-box{display:flex;align-items:center;gap:8px;margin:.2em 0 .45em;padding:4px 6px 4px 10px;background:#06090e;border:1px solid #2a3443;border-right:3px solid var(--amber);border-radius:8px 8px 3px 8px;color:#ffe2a3}
+.md-chat span.cmd-box:not(.cmd-line){display:inline-flex;vertical-align:middle;margin:0 .15em}
+.md-chat .cmd-box code{flex:1;min-width:0;background:none;border:0;padding:0;color:inherit;font:12px/1.45 var(--mono);white-space:pre-wrap;word-break:break-word}
+.cmd-go{flex:none;display:inline-flex;align-items:center;justify-content:center;width:26px;height:22px;padding:0;background:#1d2533;color:var(--teal);border:1px solid var(--line);border-radius:5px;cursor:pointer;font-size:12px}
+.cmd-go:hover,.cmd-go:focus-visible{color:var(--ink);border-color:var(--amber)}
+.cmd-go .ic{fill:currentColor;stroke-width:1}
+html[data-theme=light] .md-chat .cmd-box{background:#1d2533}
+.cmd-st{flex:none;font:11px var(--body);color:var(--muted)}
+.cmd-st.ok{color:var(--teal)}
+.cmd-st.bad{color:#ffb3bb}
+.md-chat .cmd-box.sent{background:color-mix(in srgb,var(--teal) 10%,#06090e);border-color:color-mix(in srgb,var(--teal) 45%,#2a3443)}
+.md-chat .cmd-box.failed{border-color:#5a2a33}
+.cmd-go.busy{opacity:.6;cursor:progress}
+.cmd-go.again{width:auto;padding:0 8px;gap:4px;color:var(--ink)}
+.cmd-go.again .ic{fill:none;stroke-width:1.5}

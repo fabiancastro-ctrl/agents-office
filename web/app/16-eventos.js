@@ -366,6 +366,28 @@ PANEL.addEventListener('submit', async e => {
   }
 });
 PANEL.addEventListener('click', async e => {
+  // ▶ on a «!command» a robot suggested: POST it to /say directly (same endpoint as the chat form) without touching
+  // #chat-in, so a draft is never lost. In-flight clicks are ignored; the sent state is kept in cmdSent.
+  const go = e.target.closest('[data-cmd]');
+  if (go) {
+    const name = st.selected,
+      cmd = go.dataset.cmd,
+      ck = go.dataset.ck || '',
+      k = cmdKey(ck, cmd);
+    if (!$('#chat-in') || !st.robots.has(name) || go.disabled || cmdSending.has(k)) return;
+    cmdSending.add(k);
+    cmdRefresh(ck, cmd);
+    try {
+      await api('POST', `/api/robots/${name}/say`, { text: cmd, attachments: [] });
+      cmdSent.set(k, hhmm(new Date().toISOString()));
+      cmdSending.delete(k);
+      cmdRefresh(ck, cmd);
+    } catch {
+      cmdSending.delete(k); // api() already showed the toast
+      cmdRefresh(ck, cmd, 'fail');
+    }
+    return;
+  }
   const pick = e.target.closest('[data-pick]');
   if (pick) return select(pick.dataset.pick);
   const sc = e.target.closest('.rt-card[data-sala]');
