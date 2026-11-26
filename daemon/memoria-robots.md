@@ -13,6 +13,7 @@ Propón solo si lo aprendiste en esta tarea y a otro robot le ahorraría tiempo 
 
 - `--avisar "gh pr merge, git push"` es opcional: la oficina te recuerda la nota (solo su título) cuando un robot va a correr un comando Bash, o un skill, que contenga alguno de esos textos (mínimo 3 caracteres, hasta 10). Úsalo solo si la nota evita un error en una acción concreta; el aviso llega una vez por robot y es información, no un permiso.
 - `--alcance` es opcional: `oficina` (por defecto), `sala:<id>` o `repo:<nombre>`.
+- En el hecho puedes citar otra nota con `[[id]]` (el id sale de `office memoria buscar`). Fabian solo aprueba si ese id existe; quien la lea verá su título en «Ver también».
 - Si no pasas el hecho como último argumento, se lee de la entrada estándar.
 - Una nota, un solo hecho, corto (máximo 2000 caracteres), con su **Por qué** y **Cuándo aplica**.
 - No propongas lo que ya dice el repo (código, CLAUDE.md, historial de git) ni lo que ya está en el cuaderno: la respuesta te avisa «se parece a X» si hay una parecida.

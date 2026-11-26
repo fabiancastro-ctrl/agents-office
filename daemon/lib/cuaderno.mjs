@@ -6,9 +6,11 @@ import { toTrash } from './salas.mjs';
 import { readBody, send } from './http.mjs';
 import {
   approve,
+  backlinks,
   daysUnread,
   editNote,
   isUnread,
+  linkedTitles,
   similar,
   listNotes,
   listProposals,
@@ -40,8 +42,10 @@ try {
 
 const withReads = notes => {
   const { notas, ultima } = readReads();
+  const cited = backlinks(notes);
   return notes.map(n => ({
     ...n,
+    citadaPor: (cited[n.id] || []).map(id => ({ id, titulo: notes.find(x => x.id === id)?.titulo || id })),
     lecturas: notas[n.id] || 0,
     ultimaLectura: ultima[n.id] || '',
     diasSinLeer: daysUnread(n, ultima[n.id]),
@@ -76,14 +80,16 @@ async function cuadernoApi(req, res, url, parts) {
     id = parts[3],
     act = parts[4];
   try {
-    // Search from a robot (counts the read) or from anyone with ?q=.
+    // Search from a robot (counts the read) or from anyone with ?q=. Each result carries the titles of the notes it links to
+    // (`verTambien`, without the ones already in the results): titles only, the robot asks for a body with `ver`.
     if (req.method === 'GET' && !sub) {
       const q = url.searchParams.get('q') || '';
       const all = listNotes();
       const found = search(all, q, undefined, readSynonyms());
       const ids = found.map(x => x.id);
+      const results = found.map(n => ({ ...n, verTambien: linkedTitles(n, all, ids) }));
       countRead(url, ids);
-      return send(res, 200, { q, results: found });
+      return send(res, 200, { q, results });
     }
     // One note by id (`office memoria ver <id>`): counts as a read for the robot that asks.
     if (req.method === 'GET' && sub === 'notas' && id) {
@@ -91,7 +97,7 @@ async function cuadernoApi(req, res, url, parts) {
       const note = all.find(n => n.id === id);
       if (!note) return send(res, 404, { error: `No hay una nota «${id}».` });
       countRead(url, [id]);
-      return send(res, 200, { nota: note });
+      return send(res, 200, { nota: { ...note, verTambien: linkedTitles(note, all) } });
     }
     // The synonym file the search expands with (the seed while nobody edited it).
     if (req.method === 'GET' && sub === 'sinonimos') return send(res, 200, { texto: synonymsText() });

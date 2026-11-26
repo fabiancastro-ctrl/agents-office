@@ -374,7 +374,7 @@ test('notebook: INDICE.md has one line per approved note', async () => {
     { id: 'a', titulo: 'Uno', tema: 'x' },
     { id: 'b', titulo: 'Dos', tema: '' }
   ]);
-  assert.match(txt, /- Uno — x — notas\/a\.md\n- Dos — sin tema — notas\/b\.md\n$/);
+  assert.match(txt, /- Uno — x — notas\/a\.md — enlaza: -\n- Dos — sin tema — notas\/b\.md — enlaza: -\n$/);
 });
 
 test('shared quota: the newest reading wins, histories merge by max, a missing or corrupt file is empty', async () => {
@@ -543,5 +543,42 @@ test('notebook: avisar parses, validates and matches a Bash command or a Skill n
   assert.deepEqual(
     m.notesFor(m.notesForHook(dir, today), 'kubectl get pods').map(n => n.id),
     ['nube']
+  );
+});
+
+test('notebook: [[id]] links are validated on approval, listed in INDICE.md and give backlinks and titles', async () => {
+  const m = await import('../daemon/lib/memoria.mjs');
+  const dir = memDir();
+  const today = '2026-11-26';
+  const prop = (titulo, hecho) => m.propose({ titulo, hecho }, { dir, today }).id;
+  assert.deepEqual(m.links('ver [[a-b]] y [[a-b]] y [[c_d]], no [[con espacio]] ni [x]'), ['a-b', 'c_d']);
+  const base = prop('Rama ajena', 'No tocar la rama.');
+  const first = m.approve(base, undefined, { dir, today });
+  // a link to a note that does not exist stops the approval and names the id; the proposal stays
+  const bad = prop('Fusionar', 'Ver [[no-existe]] y [[rama-ajena]].');
+  assert.throws(() => m.approve(bad, undefined, { dir, today }), /\[\[no-existe\]\]/);
+  assert.equal(m.listProposals(dir, today).length, 1);
+  // after fixing the text it is approved
+  const good = m.approve(bad, '---\ntitulo: Fusionar\n---\nVer [[rama-ajena]].', { dir, today });
+  const notes = m.listNotes(dir, today);
+  const fusionar = notes.find(n => n.id === good);
+  assert.deepEqual(fusionar.enlaza, ['rama-ajena']);
+  assert.deepEqual(m.backlinks(notes), { [first]: [good] });
+  assert.deepEqual(m.linkedTitles(fusionar, notes), [{ id: 'rama-ajena', titulo: 'Rama ajena' }]);
+  assert.deepEqual(m.linkedTitles(fusionar, notes, ['rama-ajena']), [], 'titles already in the results are skipped');
+  assert.match(fs.readFileSync(path.join(dir, 'INDICE.md'), 'utf8'), /Fusionar — sin tema — notas\/fusionar\.md — enlaza: rama-ajena\n/);
+  assert.match(fs.readFileSync(path.join(dir, 'INDICE.md'), 'utf8'), /Rama ajena — sin tema — notas\/rama-ajena\.md — enlaza: -\n/);
+  // editing validates too, but a note cannot be blocked by a link it already had whose target was archived
+  assert.throws(() => m.editNote(good, '---\ntitulo: Fusionar\n---\nVer [[otra-que-no-esta]].', { dir, today }), /otra-que-no-esta/);
+  fs.rmSync(path.join(dir, 'notas', `${first}.md`));
+  m.renewNote(good, { dir, today });
+  m.editNote(good, '---\ntitulo: Fusionar\n---\nVer [[rama-ajena]] (archivada).', { dir, today });
+  assert.deepEqual(m.backlinks(m.listNotes(dir, today)), {}, 'a dead link is no backlink');
+  assert.deepEqual(
+    m.linkedTitles(
+      m.listNotes(dir, today).find(n => n.id === good),
+      m.listNotes(dir, today)
+    ),
+    []
   );
 });

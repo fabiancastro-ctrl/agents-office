@@ -44,10 +44,20 @@ async function loadCuaderno() {
   if (st.selected === '@cuaderno') renderPanel();
 }
 
+// `[[id]]` in an already rendered body becomes a button to the note (the title when the note exists; plain text if not).
+const cuadLinks = html =>
+  html.replace(/\[\[([\w-]+)\]\]/g, (m, id) => {
+    const t = cuad.notas?.find(n => n.id === id);
+    return t ? `<a href="#" class="cu-link" data-cu="goto" data-id="${esc(id)}">${esc(t.titulo)}</a>` : m;
+  });
 const cuadMeta = n =>
   `<div class="pathx">${n.tema ? `${esc(n.tema)} · ` : ''}${esc(n.alcance)}${n.autor ? ` · ${esc(n.autor)}` : ''}${n.revisar ? ` · revisar ${esc(n.revisar)}` : ''}${n.lecturas === undefined ? '' : n.lecturas ? ` · leída ${n.lecturas} ${n.lecturas === 1 ? 'vez' : 'veces'}${n.ultimaLectura ? `, la última el ${esc(n.ultimaLectura)}` : ''}` : ' · nunca leída'}</div>${
     n.avisar?.length
       ? `<div class="pathx">Avisa al robot si su comando o skill tiene: ${n.avisar.map(a => `<code>${esc(a)}</code>`).join(', ')}</div>`
+      : ''
+  }${
+    n.citadaPor?.length
+      ? `<div class="pathx">La citan: ${n.citadaPor.map(c => `<a href="#" class="cu-link" data-cu="goto" data-id="${esc(c.id)}">${esc(c.titulo)}</a>`).join(', ')}</div>`
       : ''
   }${
     n.parecidas?.length
@@ -61,10 +71,10 @@ function cuadRow(n, kind) {
   const id = esc(n.id);
   if (cuad.edit && cuad.edit.kind === kind && cuad.edit.id === n.id)
     return `<div class="inbox-item new cu-edit"><div class="meta-i"><b>${esc(n.titulo)}</b>
-      <label class="note" for="cu-edit">Texto completo de la nota (encabezado y cuerpo). Opcional en el encabezado: «avisar: gh pr merge, git push» para que la oficina recuerde la nota al robot cuando su comando (o skill) lo contenga.</label>
+      <label class="note" for="cu-edit">Texto completo de la nota (encabezado y cuerpo). Opcional en el encabezado: «avisar: gh pr merge, git push» para que la oficina recuerde la nota al robot cuando su comando (o skill) lo contenga. Enlaza otra nota con [[id]].</label>
       <textarea id="cu-edit" rows="10" spellcheck="false">${esc(cuad.edit.texto)}</textarea></div>
       <div class="row inbox-acts"><button type="button" class="btn sm primary" data-cu="save" data-kind="${kind}" data-id="${id}">${kind === 'propuesta' ? 'Aprobar con estos cambios' : 'Guardar'}</button><button type="button" class="btn sm" data-cu="cancel">Cancelar</button></div></div>`;
-  const body = `<div class="cu-body md-chat">${mdHtml(n.cuerpo)}</div>`;
+  const body = `<div class="cu-body md-chat">${cuadLinks(mdHtml(n.cuerpo))}</div>`;
   const more = (...items) =>
     `<details class="pm"><summary class="btn sm ghost" title="Más acciones" aria-label="Más acciones de ${esc(n.titulo)}">⋯</summary><div class="pm-list" role="menu">${items
       .map(([a, l]) => `<button type="button" class="mi" role="menuitem" data-cu="${a}" data-kind="${kind}" data-id="${id}">${l}</button>`)
@@ -139,7 +149,14 @@ PANEL.addEventListener('click', async e => {
   const find = () => (kind === 'propuesta' ? cuad.propuestas : cuad.notas)?.find(n => n.id === id);
   try {
     if (act === 'cancel') cuad.edit = null;
-    else if (act === 'syn-save') {
+    else if (act === 'goto') {
+      // A [[link]] or «La citan»: show just that note in the Notas tab.
+      e.preventDefault();
+      const n = cuad.notas?.find(x => x.id === id);
+      if (!n) return;
+      Object.assign(cuad, { tab: 'notas', filtro: '', q: n.titulo, edit: null });
+      return renderPanel();
+    } else if (act === 'syn-save') {
       await api('PUT', '/api/memoria/sinonimos', { texto: $('#cu-syn', PANEL)?.value ?? '' });
       cuad.sinDirty = false;
       toast('Sinónimos guardados', 'notebook');

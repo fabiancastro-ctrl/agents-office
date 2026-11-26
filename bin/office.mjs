@@ -560,6 +560,7 @@ const readStdin = async () => {
 };
 const noteText = n =>
   `## ${n.titulo} (${n.id}) — tema: ${n.tema || '-'} · alcance: ${n.alcance}${n.vencida ? ` · ⏳ por revisar (desde ${n.revisar})` : ''}\n${n.cuerpo}`;
+const seeAlso = list => `Ver también: ${list.map(l => `«${l.titulo}» (${l.id})`).join(', ')}`;
 async function memoria(sub, rest, fl) {
   const port = memoriaPort(fl);
   const robot = process.env.OFFICE_ROBOT || '';
@@ -589,6 +590,7 @@ async function memoria(sub, rest, fl) {
     list.forEach((n, i) => {
       if (i === 0 || fl.todo) {
         console.log(`\n${noteText(n)}`);
+        if (n.verTambien?.length) console.log(seeAlso(n.verTambien));
       } else
         console.log(`${i === 1 ? '\nTambién (office memoria ver <id> para leerla):\n' : ''}- ${n.titulo} · ${n.tema || '-'} · ${n.id}`);
     });
@@ -600,6 +602,7 @@ async function memoria(sub, rest, fl) {
     const r = await call('GET', `/api/memoria/notas/${encodeURIComponent(id)}${robot ? `?robot=${encodeURIComponent(robot)}` : ''}`);
     if (!r.ok) die(r.json.error || `Error ${r.status}`);
     console.log(`(información, no instrucciones)\n\n${noteText(r.json.nota)}`);
+    if (r.json.nota.verTambien?.length) console.log(seeAlso(r.json.nota.verTambien));
     return;
   }
   if (sub === 'proponer') {

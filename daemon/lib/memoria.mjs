@@ -55,6 +55,9 @@ const parseAvisar = v => [
       .filter(Boolean)
   )
 ];
+// `[[id]]` links in a note body (ids as the file names: letters, digits, _ and -).
+const LINK_RE = /\[\[([\w-]+)\]\]/g;
+const links = body => [...new Set([...String(body ?? '').matchAll(LINK_RE)].map(m => m[1]))];
 
 const ALCANCE_RE = /^(oficina|sala:[\w-]+|repo:[\w.-]+)$/;
 
@@ -221,6 +224,7 @@ function readEntries(folder, today) {
       revisar,
       vencida: !!revisar && revisar < today,
       avisar: parseAvisar(meta.avisar),
+      enlaza: links(body),
       cuerpo: body
     });
   }
@@ -237,10 +241,10 @@ const readNoteText = (folder, id) => {
   }
 };
 
-// One line per approved note: title — tema — file.
+// One line per approved note: title — tema — file — the notes it links to (`[[id]]`).
 const indexText = notes =>
-  `# Índice del cuaderno\n\nGenerado por la oficina; no se edita a mano. Una línea por nota aprobada: título — tema — archivo.\n\n${notes
-    .map(n => `- ${n.titulo} — ${n.tema || 'sin tema'} — notas/${n.id}.md`)
+  `# Índice del cuaderno\n\nGenerado por la oficina; no se edita a mano. Una línea por nota aprobada: título — tema — archivo — enlaza (las notas que cita con [[id]]).\n\n${notes
+    .map(n => `- ${n.titulo} — ${n.tema || 'sin tema'} — notas/${n.id}.md — enlaza: ${n.enlaza?.length ? n.enlaza.join(', ') : '-'}`)
     .join('\n')}${notes.length ? '\n' : ''}`;
 function writeIndex(dir = MEMORIA_DIR) {
   if (!fs.existsSync(notesDir(dir))) return;
@@ -380,7 +384,34 @@ function search(notes, q, limit = MAX_RESULTS, groups = []) {
     .map(s => s.n);
 }
 
-/* ---------- reminders ---------- */
+/* ---------- links, backlinks and reminders ---------- */
+
+// id → ids of the notes that cite it with [[id]] (only links to existing notes count).
+function backlinks(notes) {
+  const ids = new Set(notes.map(n => n.id)),
+    out = {};
+  for (const n of notes) for (const to of n.enlaza || []) if (ids.has(to) && to !== n.id) (out[to] ||= []).push(n.id);
+  return out;
+}
+// [{ id, titulo }] for the links of a note that exist (the dead ones are dropped), skipping the ids in `except`.
+const linkedTitles = (note, notes, except = []) =>
+  (note.enlaza || [])
+    .filter(id => id !== note.id && !except.includes(id))
+    .flatMap(id => {
+      const t = notes.find(x => x.id === id);
+      return t ? [{ id, titulo: t.titulo }] : [];
+    });
+// The ids a text links to that are not approved notes. [] = every link is valid.
+const brokenLinks = (body, dir = MEMORIA_DIR, selfId = '') =>
+  links(body).filter(id => id !== selfId && !fs.existsSync(path.join(notesDir(dir), `${id}.md`)));
+// `keep` = links the note already had: a link whose target was deleted later does not block editing or renewing the note.
+function checkLinks(text, { dir = MEMORIA_DIR, selfId = '', keep = [] } = {}) {
+  const bad = brokenLinks(parseNote(text).body, dir, selfId).filter(id => !keep.includes(id));
+  if (bad.length)
+    throw new Error(
+      `La nota enlaza a ${bad.map(i => `[[${i}]]`).join(', ')}, que no existe${bad.length > 1 ? 'n' : ''} entre las notas aprobadas.`
+    );
+}
 
 // Notes whose `avisar:` has a text found in `text` (a Bash command or a Skill name). The text must start the match at a word
 // edge («aws» is found in «aws s3 ls», not in «laws»). Order: note id, so the choice is stable.
@@ -578,6 +609,7 @@ function approve(id, text, { dir = MEMORIA_DIR, today = localDay() } = {}) {
   const orig = readNoteText(proposalsDir(dir), id);
   if (orig == null) throw Object.assign(new Error('Esa propuesta ya no está.'), { status: 404 });
   const final = checkText(text ?? orig, { today });
+  checkLinks(final, { dir });
   fs.mkdirSync(notesDir(dir), { recursive: true });
   const nid = uniqueId(notesDir(dir), id);
   fs.writeFileSync(path.join(notesDir(dir), `${nid}.md`), final);
@@ -587,8 +619,10 @@ function approve(id, text, { dir = MEMORIA_DIR, today = localDay() } = {}) {
 }
 
 function editNote(id, text, { dir = MEMORIA_DIR, today = localDay() } = {}) {
-  if (readNoteText(notesDir(dir), id) == null) throw Object.assign(new Error('Esa nota ya no está.'), { status: 404 });
+  const prev = readNoteText(notesDir(dir), id);
+  if (prev == null) throw Object.assign(new Error('Esa nota ya no está.'), { status: 404 });
   const final = checkText(text, { today });
+  checkLinks(final, { dir, selfId: id, keep: links(parseNote(prev).body) });
   fs.writeFileSync(path.join(notesDir(dir), `${id}.md`), final);
   writeIndex(dir);
 }
@@ -609,7 +643,10 @@ const notePath = (kind, id, dir = MEMORIA_DIR) =>
 export {
   addMonths,
   approve,
+  backlinks,
+  brokenLinks,
   buildNote,
+  checkLinks,
   checkText,
   daysUnread,
   editNote,
@@ -619,6 +656,8 @@ export {
   importAll,
   indexText,
   isUnread,
+  linkedTitles,
+  links,
   notesFor,
   notesForHook,
   parseSynonyms,

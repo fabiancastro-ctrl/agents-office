@@ -2938,7 +2938,7 @@ test('cuaderno: a Bash command that matches avisar gets one reminder per robot, 
         path.join(dir, `${id}.md`),
         `---\ntitulo: Titulo ${id}\ntema: prueba\ncreada: 2026-11-26\nrevisar: 2027-02-26${avisar ? `\navisar: ${avisar}` : ''}\n---\n${body}`
       );
-    write('ramas', 'git rebase, gh pr update-branch', 'No tocar ramas ajenas.');
+    write('ramas', 'git rebase, gh pr update-branch', 'No tocar ramas ajenas. Ver [[hermana]].');
     write('hermana', '', 'Nota enlazada, con cuerpo largo que no debe viajar en el aviso.');
     write('nube', 'terraform apply', 'Cuidado con la nube.');
     write('otra', 'terraform apply', 'Otra de la nube.');
@@ -2973,9 +2973,10 @@ test('cuaderno: a Bash command that matches avisar gets one reminder per robot, 
     await waitFor(async () => (await o.robot('uno')).notasLeidas === 4, { what: 'the reminders counted in the robot window' });
     const reads = JSON.parse(fs.readFileSync(path.join(o.data, 'memoria', 'lecturas.json'), 'utf8'));
     assert.equal(reads.notas.ramas, 3);
-    // `ver` opens one note; the short search format prints one full note and the rest as lines
+    // `ver` opens one note with its linked titles; the short search format prints one full note and the rest as lines
     const ver = cli(['ver', 'ramas']);
     assert.match(ver, /No tocar ramas ajenas/);
+    assert.match(ver, /Ver también: «Titulo hermana» \(hermana\)/);
     assert.throws(() => cli(['ver', 'no-existe']), /No hay una nota/);
     const found = cli(['buscar', 'prueba']);
     assert.match(found, /^5 notas/);
@@ -2986,6 +2987,9 @@ test('cuaderno: a Bash command that matches avisar gets one reminder per robot, 
     assert.match((await o.api('GET', '/api/memoria/sinonimos')).body.texto, /merge/);
     assert.equal((await o.api('PUT', '/api/memoria/sinonimos', { texto: 'cloud, nube' })).status, 200);
     assert.match(cli(['buscar', 'cloud']), /Cuidado con la nube|Otra de la nube|Tercera de la nube/);
+    // backlinks for the panel
+    const notas = (await o.api('GET', '/api/memoria/notas')).body.notas;
+    assert.deepEqual(notas.find(n => n.id === 'hermana').citadaPor, [{ id: 'ramas', titulo: 'Titulo ramas' }]);
   } finally {
     await o.stop();
   }
