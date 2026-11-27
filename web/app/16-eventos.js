@@ -95,6 +95,8 @@ MAP.addEventListener('click', e => {
     const a = [...st.robots.values()].find(x => x.data.place.idx === Number(dk.dataset.desk));
     return select(a ? a.data.name : '@new');
   }
+  const dsa = e.target.closest('[data-dormir-sala]');
+  if (dsa) return openDormirBox({ kind: 'sala', id: dsa.dataset.dormirSala });
   const dz = e.target.closest('[data-dorm]');
   if (dz) return openDormidoBox(dz.dataset.dorm);
   if (e.target.closest('[data-dorm-room]')) return openDormitorio();
