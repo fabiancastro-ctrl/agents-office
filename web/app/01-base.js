@@ -231,7 +231,7 @@ const TDECO = {
 };
 // colIdx: sala/rutina -> cuarto de la columna (estable mientras exista).
 const geo = { rows: BASE_ROWS, H: 100, rooms: [], roomOrder: [], roomEls: new Map(), sig: '', colIdx: new Map(), colSlots: [] };
-const extra = () => geo.H - 100 - (geo.dormH || 0); // filas extra de escritorios (el dormitorio va debajo y no cuenta)
+const extra = () => geo.H - 100; // filas extra de escritorios
 const py = y => (y / geo.H) * 100 + '%';
 const door = () => ({ x: 40, y: 99 + extra() });
 const coordDrop = () => ({ x: 42, y: CY });

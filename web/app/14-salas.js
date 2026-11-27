@@ -89,11 +89,13 @@ function salaColSlots() {
     const it = items.find(x => idx.get(x.key) === i);
     kinds.push(it ? { kind: it.kind, key: it.key, item: it } : over.length && i === total - 1 ? { kind: 'more', over } : { kind: 'free' });
   }
+  // The Dormitorio (34-dormir.js), when someone sleeps, is the first room of the column: the rest start below it.
+  const dorm = st.dormidos?.length ? SALA_ROOM_H + SALA_GAP : 0;
   const hs = kinds.map(k => (k.kind === 'free' ? SALA_FREE_H : SALA_ROOM_H)),
-    avail = geo.H - 9 - SALA_COL.top - (total - 1) * SALA_GAP, // 9: leaves the zoom control free
+    avail = geo.H - 9 - SALA_COL.top - dorm - (total - 1) * SALA_GAP, // 9: leaves the zoom control free
     sum = hs.reduce((x, y) => x + y, 0),
     k = sum > avail ? avail / sum : 1;
-  let top = SALA_COL.top;
+  let top = SALA_COL.top + dorm;
   const slots = kinds.map((kd, i) => {
     const h = hs[i] * k,
       sl = { ...kd, i, top, h, total };
@@ -162,7 +164,7 @@ function slotHtml(sl) {
 }
 function renderSalaCol() {
   const box = $('#sala-chips'),
-    html = salaColSlots().map(slotHtml).join('');
+    html = dormSlotHtml() + salaColSlots().map(slotHtml).join('');
   if (box._html === html) return;
   box._html = html;
   box.innerHTML = html;

@@ -2299,9 +2299,16 @@ html[data-theme=light] .md-chat .cmd-box{background:#1d2533}
 .cmd-go.again .ic{fill:none;stroke-width:1.5}
 
 /* Dormir: Dormitorio del mapa, camas, sala dormida y cajas (web/app/34-dormir.js). Nunca gris: gris = desconectado. */
-.r-dorm{background:linear-gradient(#1b2340,#232b4d);background-image:radial-gradient(rgba(169,156,242,.16) 1px,transparent 1.5px)!important;background-size:9px 9px!important;cursor:default;overflow:hidden}
-.r-dorm .room-h small{color:var(--violet)}
-.dorm-beds{display:grid;grid-template-columns:repeat(6,1fr);gap:6px 10px;padding:0 10px 6px}
+.sroom.sdorm{--nb:#ddd6fb;background:#232b4d}
+.sroom.sdorm .sdoor{background:linear-gradient(90deg,#5d5596,#4a4380 70%,#3d3770);border-right-color:#2a2650}
+.sroom.sdorm .sn-state{color:#4b3f8f}
+.sroom.sdorm.need .sn-state{color:#8a4b0a}
+.sn-bot.dz{cursor:pointer;border-radius:4px}
+.sn-bot.dz:hover{background:rgba(75,63,143,.18)}
+.sn-bot.dz svg{opacity:.85}
+.sn-bot.dz b{position:absolute;right:-4px;top:-5px;font:800 9px/1 var(--body);color:#5b4fc0;text-shadow:0 0 2px #fff,0 0 2px #fff}
+.sn-bot.dz.err b{color:var(--rose)}
+.dorm-beds{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px 10px;margin-top:8px;max-height:60vh;overflow:auto}
 .bed{position:relative;display:flex;flex-direction:column;align-items:center;gap:1px;min-width:0;padding:2px 2px 3px;background:none;border:0;border-radius:6px;color:var(--ink);cursor:pointer}
 .bed:hover,.bed:focus-visible{background:rgba(169,156,242,.14)}
 .bed-body{position:relative;display:block;width:100%;max-width:92px;height:34px;background:#3b3566;border:2px solid #57508c;border-radius:5px 5px 3px 3px;box-shadow:0 3px 0 #2a2650}
