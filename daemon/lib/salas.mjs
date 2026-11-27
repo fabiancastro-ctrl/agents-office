@@ -10,6 +10,7 @@ import { freeDesk, log, roomSeat, saveState } from './persistencia.mjs';
 import { spawnQueue } from './equipo.mjs';
 import { removeRobot } from './consola.mjs';
 import { say } from './tmux.mjs';
+import { dormidosDeSala } from './dormidos.mjs';
 import { readBody, readRaw, send } from './http.mjs';
 
 /* ---------- salas de épica ---------- */
@@ -63,7 +64,9 @@ function salaView(s) {
       owner: !!e.owner,
       delivered: !!(e.delivered || robots.get(e.name)?.reported)
     })),
-    notes: s.notes || []
+    notes: s.notes || [],
+    asleep: !!s.asleep, // la durmieron entera (dormir.mjs): conserva su hilo y su contexto hasta despertarla
+    sleepers: dormidosDeSala(s.id).length
   };
 }
 function emitSalas() {
@@ -284,10 +287,13 @@ function releaseSala(id) {
 // Una petición de robots pendiente de tu aprobación para esta sala también la mantiene abierta: al aprobarla, los
 // robots entran a ella (antes se archivaba en ese hueco y la aprobación creaba otra con el mismo id, pisando sus archivos).
 const awaitingSpawn = s => [...robots.values()].some(r => r.spawnReq?.salaId === s.id);
+// Una sala con robots dormidos (o dormida entera) tampoco se cierra: al despertar vuelven a ella.
+const sleeping = s => !!s.asleep || dormidosDeSala(s.id).length > 0;
 function closeEmptyTeamSalas() {
   const keep = s =>
     !s.auto ||
     held.has(s.id) ||
+    sleeping(s) ||
     awaitingSpawn(s) ||
     [...robots.values()].some(r => r.place.sala === s.id) ||
     spawnQueue.some(q => q.sala === s.id);
@@ -317,7 +323,7 @@ function checkTeamDone(kid) {
 // Si en una sala de equipo queda solo quien la armó, vuelve caminando a un escritorio y la sala pasa al archivo.
 function ownerBackIfAlone() {
   for (const s of salas) {
-    if (!s.auto || held.has(s.id) || awaitingSpawn(s)) continue;
+    if (!s.auto || held.has(s.id) || sleeping(s) || awaitingSpawn(s)) continue;
     const inSala = [...robots.values()].filter(r => r.place.sala === s.id);
     if (inSala.length !== 1 || inSala[0].name !== s.owner || spawnQueue.some(q => q.sala === s.id)) continue;
     const o = inSala[0];
@@ -638,6 +644,7 @@ async function salasApi(req, res, url, parts) {
       return send(res, 201, { ok: true });
     }
     if (req.method === 'DELETE' && !parts[3]) {
+      if (sleeping(s)) return send(res, 409, { error: 'La sala tiene robots dormidos: despiértalos o despídelos del dormitorio primero.' });
       if (inSala.length)
         return send(res, 409, {
           error: `La sala tiene ${inSala.length} robot${inSala.length === 1 ? '' : 's'}; dalos de baja antes de cerrarla.`

@@ -38,6 +38,8 @@ import { openChange, robotChanges } from './cambios.mjs';
 import { ackClash } from './choques.mjs';
 import { allowRule, ruleFor, settingsFile } from './permisos.mjs';
 import { cuentasApi, limitAction } from './continuidad.mjs';
+import { listView } from './dormidos.mjs';
+import { dormirApi } from './dormir.mjs';
 import { LIMIT_POLICIES } from './estado.mjs';
 
 /* ---------- http ---------- */
@@ -356,7 +358,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && url.pathname === '/api/events') {
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
       res.write(
-        `data: ${JSON.stringify({ type: 'snapshot', setup: setupView(), robots: [...robots.values()].map(r => view(r, true)), inbox, routines: routines.map(routineView), salas: salas.map(salaView), config: configView(), favorites, pins, archiveCount: archive.length, door: doorView(), fame, memoria: memoriaSummary() })}\n\n`
+        `data: ${JSON.stringify({ type: 'snapshot', setup: setupView(), robots: [...robots.values()].map(r => view(r, true)), inbox, routines: routines.map(routineView), salas: salas.map(salaView), config: configView(), favorites, pins, archiveCount: archive.length, door: doorView(), fame, memoria: memoriaSummary(), dormidos: listView() })}\n\n`
       );
       clients.add(res);
       const ping = setInterval(() => res.write(': ping\n\n'), 20000);
@@ -437,6 +439,7 @@ const server = http.createServer(async (req, res) => {
     if (await mantenimientoApi(req, res, url)) return;
     if (await cuadernoApi(req, res, url, parts)) return;
     if (await salasApi(req, res, url, parts)) return;
+    if (await dormirApi(req, res, url, parts)) return;
     if (await frecuentesApi(req, res, url, parts)) return;
     if (await despedidosApi(req, res, url, parts)) return;
     if (await fijadosApi(req, res, url, parts)) return;

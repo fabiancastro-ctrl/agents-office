@@ -3012,3 +3012,136 @@ test('accounts: a reading saved by one office shows up in another office of the 
     await a.stop();
   }
 });
+
+// Mandar a dormir: relevo diferido (daemon/lib/dormir.mjs). El Claude falso anota cada llamada en o.claudeCalls().
+test('dormir: resumen, consola cerrada, dormido persistido y despertar manual con el mismo nombre', async () => {
+  const o = await startOffice({ maxRobots: 3, robots: [{ name: 'lara', idx: 0, title: 'PR 9', note: 'espera a Ana', color: 3 }] });
+  try {
+    const oldSession = (await o.robot('lara')).sessionId;
+    const bad = await o.api('POST', '/api/robots/lara/dormir', { cond: { kind: 'pr', ref: 'sin-numero', event: 'merged' } });
+    assert.equal(bad.status, 409, 'una condición inválida no duerme a nadie');
+    const r = await o.api('POST', '/api/robots/lara/dormir', { cond: { kind: 'manual' }, text: 'Revisa el CI y avísame' });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.mode, 'resumen');
+    assert.equal((await o.robot('lara')).dormirPending, true);
+    assert.equal((await o.api('POST', '/api/robots/lara/dormir', { cond: { kind: 'manual' } })).status, 409, 'ya está por dormir');
+    await o.hook('lara', { hook_event_name: 'Stop', last_assistant_message: '## Resumen\n- Falta el CI del PR 9: gh run watch 123.' });
+    await waitFor(() => !o.windows().includes('lara'), { what: 'que se cierre su consola' });
+    const list = (await o.api('GET', '/api/dormidos')).body.dormidos;
+    assert.equal(list.length, 1);
+    assert.equal(list[0].name, 'lara');
+    assert.equal(list[0].condText, 'espera tu aviso');
+    assert.match(list[0].summary, /gh run watch 123/);
+    assert.ok(list[0].summaryPath, 'su resumen quedó archivado');
+    assert.equal(await o.robot('lara'), undefined, 'ya no es un robot de la oficina');
+    const saved = JSON.parse(fs.readFileSync(path.join(o.data, 'dormidos.json'), 'utf8'));
+    assert.equal(saved[0].text, 'Revisa el CI y avísame');
+    assert.equal(saved[0].title, 'PR 9');
+    assert.equal(o.claudeCalls().length, 0, 'dormido no corre nada');
+    assert.equal((await o.snapshot()).dormidos.length, 1);
+    // Despertar ahora, con un mensaje extra.
+    const w = await o.api('POST', '/api/dormidos/lara/despertar', { text: 'Ya merged el PR 8' });
+    assert.equal(w.status, 200);
+    const call = await waitFor(() => o.claudeCalls().find(c => c.includes('Despiertas de dormir')), { what: 'la llamada del robot despierto' });
+    assert.match(call, /gh run watch 123/);
+    assert.match(call, /Revisa el CI y avísame/);
+    assert.match(call, /Ya merged el PR 8/);
+    assert.match(call, /lo despertaste a mano/);
+    const nuevo = await waitFor(async () => {
+      const x = await o.robot('lara');
+      return x && x.sessionId !== oldSession ? x : null;
+    }, { what: 'el robot nuevo con el mismo nombre' });
+    assert.equal(nuevo.title, 'PR 9');
+    assert.equal(nuevo.note, 'espera a Ana');
+    assert.equal(nuevo.color, 3);
+    assert.deepEqual((await o.api('GET', '/api/dormidos')).body.dormidos, []);
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(o.data, 'dormidos.json'), 'utf8')), []);
+  } finally {
+    await o.stop();
+  }
+});
+
+test('dormir: trabajando se va al cerrar el turno; la hora lo despierta sola; se puede cambiar la condición y despedir', async () => {
+  const o = await startOffice({ maxRobots: 3, robots: [{ name: 'nico', idx: 0, state: 'working' }, { name: 'olga', idx: 1 }] });
+  try {
+    const at = new Date(Date.now() + 2500).toISOString();
+    const r = await o.api('POST', '/api/robots/nico/dormir', { cond: { kind: 'time', at }, text: 'sigue' });
+    assert.equal(r.body.mode, 'al-cerrar-turno');
+    assert.equal((await o.robot('nico')).dormirReq, true);
+    await o.hook('nico', { hook_event_name: 'Stop', last_assistant_message: 'Me duermo hasta mañana.' });
+    await waitFor(async () => (await o.robot('nico'))?.dormirPending, { what: 'que la oficina pida el resumen' });
+    await o.hook('nico', { hook_event_name: 'Stop', last_assistant_message: '## Resumen de nico' });
+    await waitFor(async () => (await o.api('GET', '/api/dormidos')).body.dormidos.length === 1, { what: 'el dormido' });
+    await waitFor(() => o.claudeCalls().find(c => c.includes('Despiertas de dormir') && c.includes('llegó la hora')), {
+      what: 'que la hora lo despierte',
+      timeout: 20000
+    });
+    await waitFor(async () => !!(await o.robot('nico')) && !(await o.api('GET', '/api/dormidos')).body.dormidos.length, { what: 'que vuelva' });
+    // olga: se cambia la condición y luego se despide (no vuelve).
+    const od = await o.api('POST', '/api/robots/olga/dormir', { cond: { kind: 'manual' } });
+    assert.equal(od.status, 200, JSON.stringify(od.body));
+    await o.hook('olga', { hook_event_name: 'Stop', last_assistant_message: '## Resumen de olga' });
+    await waitFor(async () => (await o.api('GET', '/api/dormidos')).body.dormidos.length === 1, { what: 'olga dormida' });
+    const put = await o.api('PUT', '/api/dormidos/olga', { cond: { kind: 'time', at: new Date(Date.now() + 864e5).toISOString() }, text: 'otro' });
+    assert.equal(put.status, 200);
+    const d = (await o.api('GET', '/api/dormidos')).body.dormidos[0];
+    assert.match(d.condText, /^despierta /);
+    assert.equal(d.text, 'otro');
+    assert.equal((await o.api('PUT', '/api/dormidos/olga', { cond: { kind: 'time', at: 'ayer' } })).status, 400);
+    assert.equal((await o.api('DELETE', '/api/dormidos/olga')).status, 200);
+    assert.deepEqual((await o.api('GET', '/api/dormidos')).body.dormidos, []);
+    assert.equal(await o.robot('olga'), undefined);
+  } finally {
+    await o.stop();
+  }
+});
+
+test('dormir: un robot con permiso pendiente no duerme; si falla el despertar queda dormido con su error y reintenta', async () => {
+  const o = await startOffice({ maxRobots: 1, robots: [{ name: 'pepe', idx: 0 }, { name: 'quique', idx: 1 }] });
+  try {
+    await o.hook('pepe', { hook_event_name: 'UserPromptSubmit', prompt: 'haz algo' });
+    await o.hook('pepe', { hook_event_name: 'Notification', message: 'Claude needs your permission to use Bash' });
+    await waitFor(async () => (await o.robot('pepe'))?.needsPermission, { what: 'el permiso pendiente' });
+    const r = await o.api('POST', '/api/robots/pepe/dormir', { cond: { kind: 'manual' } });
+    assert.equal(r.status, 409);
+    assert.match(r.body.error, /permiso/);
+    await o.api('POST', '/api/robots/quique/dormir', { cond: { kind: 'manual' } });
+    await o.hook('quique', { hook_event_name: 'Stop', last_assistant_message: '## Resumen de quique' });
+    await waitFor(async () => (await o.api('GET', '/api/dormidos')).body.dormidos.length === 1, { what: 'quique dormido' });
+    // Con el tope en 1 robot trabajando, pepe ocupa el cupo? pepe está en input (cuenta): el lanzamiento falla.
+    const w = await o.api('POST', '/api/dormidos/quique/despertar', {});
+    assert.equal(w.status, 409, 'sin cupo no entra');
+    const d = (await o.api('GET', '/api/dormidos')).body.dormidos[0];
+    assert.match(d.lastError, /robots trabajando/);
+  } finally {
+    await o.stop();
+  }
+});
+
+test('dormir: una sala se duerme entera, queda dormida sin cerrarse y despierta junta en la misma sala', async () => {
+  const o = await startOffice({ maxRobots: 4, robots: [{ name: 'ana', idx: 0 }, { name: 'beto', idx: 1 }, { name: 'carla', idx: 2 }] });
+  try {
+    const sala = (await o.api('POST', '/api/salas', { name: 'Epica dormilona' })).body.id;
+    for (const n of ['ana', 'beto']) assert.equal((await o.api('POST', `/api/robots/${n}/sala`, { sala })).status, 200);
+    assert.equal((await o.api('POST', '/api/salas/nadie/dormir', { cond: { kind: 'manual' } })).status, 404);
+    const r = await o.api('POST', `/api/salas/${sala}/dormir`, { cond: { kind: 'manual' }, text: 'Sigan con la épica' });
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.body.robots.sort(), ['ana', 'beto']);
+    for (const n of ['ana', 'beto']) await o.hook(n, { hook_event_name: 'Stop', last_assistant_message: `## Resumen de ${n}` });
+    await waitFor(async () => (await o.api('GET', '/api/dormidos')).body.dormidos.length === 2, { what: 'los dos dormidos' });
+    const s = (await o.snapshot()).salas.find(x => x.id === sala);
+    assert.equal(s.asleep, true);
+    assert.equal(s.sleepers, 2);
+    assert.equal((await o.api('DELETE', `/api/salas/${sala}`)).status, 409, 'una sala dormida no se cierra');
+    assert.ok((await o.robot('carla')), 'carla, fuera de la sala, sigue despierta');
+    assert.match(fs.readFileSync(path.join(o.data, 'salas', sala, 'HILO.md'), 'utf8'), /se fue a dormir/);
+    // Despertar a uno despierta a toda la sala, con su mensaje.
+    assert.equal((await o.api('POST', '/api/dormidos/ana/despertar', {})).status, 200);
+    await waitFor(async () => (await o.robot('ana'))?.place.sala === sala && (await o.robot('beto'))?.place.sala === sala, { what: 'los dos de vuelta en su sala' });
+    await waitFor(() => o.claudeCalls().filter(c => c.includes('Sigan con la épica')).length === 2, { what: 'los dos prompts con su mensaje' });
+    assert.equal((await o.snapshot()).salas.find(x => x.id === sala).asleep, false);
+    assert.deepEqual((await o.api('GET', '/api/dormidos')).body.dormidos, []);
+  } finally {
+    await o.stop();
+  }
+});

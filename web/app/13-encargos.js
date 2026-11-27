@@ -84,6 +84,7 @@ function robotMenu(d) {
     ${item('data-act="follow"', `${icon('pin')} Seguir en el mapa`, 'Cierra esta ventana y la cámara del mapa sigue a este robot (tecla F, o Mayús + clic en el robot)')}
     ${canCompact(d) ? item('data-act="compact"', `${icon('broom')} Compactar (${d.ctx.pct} %)`, `Contexto al ${d.ctx.pct} %: le manda /compact para resumir su conversación y liberar espacio`) : ''}
     ${d.relevo && !d.relevoPending && canSummary(d) ? item('data-act="seguir-sin-relevo"', 'Seguir así (sin relevo)', 'No vuelve a ofrecer el relevo hasta que el contexto suba 100 k más') : ''}
+    ${item('data-dormir-robot', `${icon('sleep')} Mandar a dormir`, 'Escribe su resumen, cierra su consola y lo deja en el Dormitorio hasta una hora, tu aviso o que pase algo con un PR o un ticket. Mientras duerme no gasta nada.')}
     ${d.files ? item('data-open-changes', `${icon('receipt')} Cambios`, 'Abre el bloque de cambios: los archivos que tocó y cómo están en git') : ''}
     ${salaPicker(d) ? `<label class="pm-sel"><span>Sala</span>${salaPicker(d)}</label>` : ''}
     ${sidePicker(d) ? `<label class="pm-sel"><span>Al lado</span>${sidePicker(d)}</label>` : ''}

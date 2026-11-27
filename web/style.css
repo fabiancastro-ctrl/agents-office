@@ -2297,3 +2297,36 @@ html[data-theme=light] .md-chat .cmd-box{background:#1d2533}
 .cmd-go.busy{opacity:.6;cursor:progress}
 .cmd-go.again{width:auto;padding:0 8px;gap:4px;color:var(--ink)}
 .cmd-go.again .ic{fill:none;stroke-width:1.5}
+
+/* Dormir: Dormitorio del mapa, camas, sala dormida y cajas (web/app/34-dormir.js). Nunca gris: gris = desconectado. */
+.r-dorm{background:linear-gradient(#1b2340,#232b4d);background-image:radial-gradient(rgba(169,156,242,.16) 1px,transparent 1.5px)!important;background-size:9px 9px!important;cursor:default;overflow:hidden}
+.r-dorm .room-h small{color:var(--violet)}
+.dorm-beds{display:grid;grid-template-columns:repeat(6,1fr);gap:6px 10px;padding:0 10px 6px}
+.bed{position:relative;display:flex;flex-direction:column;align-items:center;gap:1px;min-width:0;padding:2px 2px 3px;background:none;border:0;border-radius:6px;color:var(--ink);cursor:pointer}
+.bed:hover,.bed:focus-visible{background:rgba(169,156,242,.14)}
+.bed-body{position:relative;display:block;width:100%;max-width:92px;height:34px;background:#3b3566;border:2px solid #57508c;border-radius:5px 5px 3px 3px;box-shadow:0 3px 0 #2a2650}
+.bed-pillow{position:absolute;left:3px;top:3px;display:grid;place-items:center;width:26px;height:26px;background:#e8edf4;border-radius:5px;transform:rotate(-8deg)}
+.bed-pillow .rhead{width:20px;height:auto}
+.bed-blanket{position:absolute;left:30px;right:0;top:0;bottom:0;background:var(--c);opacity:.78;border-radius:0 3px 3px 0;border-left:2px solid rgba(0,0,0,.25);background-image:repeating-linear-gradient(90deg,transparent 0 9px,rgba(255,255,255,.14) 9px 11px)}
+.bed-z{position:absolute;right:6px;top:-2px;color:var(--violet);font-size:13px;animation:bedz 2.4s ease-in-out infinite}
+@keyframes bedz{0%,100%{transform:translateY(0);opacity:.55}50%{transform:translateY(-4px);opacity:1}}
+.bed-nm{font-family:var(--mono);font-size:11px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bed-why{font-size:10px;color:var(--violet);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bed-why.err{color:var(--rose)}
+@media (prefers-reduced-motion:reduce){.bed-z{animation:none}}
+.sroom.asleep,.sala-row.asleep{opacity:.72;filter:saturate(.75) brightness(.9)}
+.sroom.asleep .sn-state,.sala-row.asleep .sn-state{color:var(--violet)}
+.dorm-modal .dorm-card{background:var(--panel);color:var(--ink);border:1px solid var(--line);width:min(620px,100%)}
+.dorm-card h4{margin:14px 0 4px}
+.dorm-card .note{margin:8px 0}
+.dorm-sum{max-height:240px;overflow:auto;background:var(--panel-2);border:1px solid var(--line);border-radius:6px;padding:8px 10px;font-size:12px}
+.dorm-msg{white-space:pre-wrap;margin:0}
+.dorm-card textarea,.dorm-card input:not([type=radio]),.dorm-card select{width:100%;background:var(--panel-2);border:1px solid var(--line);border-radius:6px;padding:6px 8px}
+.dorm-card .field{display:grid;gap:3px;margin:8px 0}
+.dm-when{border:1px solid var(--line);border-radius:8px;margin:10px 0;padding:6px 10px}
+.dm-when legend{font-size:var(--fs-2);color:var(--muted);padding:0 4px}
+.dm-sub{margin:0 0 6px 22px}
+.dm-acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.dorm-card .dlg-foot{display:flex;justify-content:flex-end;gap:8px;margin-top:12px}
+.dm-edit{border-top:1px solid var(--line);margin-top:12px}
+.dorm-note{margin:8px 0}

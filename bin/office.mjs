@@ -19,6 +19,9 @@
 //   office memoria buscar "<palabras>" [--todo]  busca en el cuaderno (la mejor nota completa y 4 títulos; --todo = cuerpos; un robot ya trae su oficina, si no, --oficina <nombre>)
 //   office memoria ver <id>                     lee una nota del cuaderno completa
 //   office memoria proponer --titulo "…" "<hecho>"   propone una nota (la aprueba Fabian)
+//   office dormir [<robot>] --hasta "<ISO|HH:MM>" | --manual | --pr <repo#123|url> --evento merged|approved|checks_ok|checks_fail|comment|changes|closed
+//         | --nexus <KEY> [--estado <estado|any|completed>]   [--mensaje "…"]   manda a dormir (sin nombre, el robot que lo corre)
+//   office despertar <robot> ["mensaje extra"]  lo despierta ya     ·   office dormidos   lista los dormidos
 //
 // Registro: ~/.agent-office/oficinas/<nombre>/office.json (AGENT_OFFICE_HOME cambia ~/.agent-office).
 // Los datos de la oficina viven en esa misma carpeta, salvo que office.json diga otra en «data»
@@ -561,22 +564,65 @@ const readStdin = async () => {
 const noteText = n =>
   `## ${n.titulo} (${n.id}) — tema: ${n.tema || '-'} · alcance: ${n.alcance}${n.vencida ? ` · ⏳ por revisar (desde ${n.revisar})` : ''}\n${n.cuerpo}`;
 const seeAlso = list => `Ver también: ${list.map(l => `«${l.titulo}» (${l.id})`).join(', ')}`;
+const officeCall = port => async (method, p, body) => {
+  let res;
+  try {
+    res = await fetch(`http://127.0.0.1:${port}${p}`, {
+      method,
+      headers: { 'Content-Type': 'application/json' },
+      body: body ? JSON.stringify(body) : undefined
+    });
+  } catch {
+    die(`No pude hablar con la oficina en el puerto ${port}. ¿Está encendida? (office ls)`);
+  }
+  return { ok: res.ok, status: res.status, json: await res.json().catch(() => ({})) };
+};
+/* ---------- dormir ---------- */
+// Quién llama: un robot trae OFFICE_ROBOT y OFFICE_PORT en su consola (la oficina los pone al lanzarlo), igual que para
+// `office memoria`. Sin nombre y sin OFFICE_ROBOT no hay a quién dormir.
+async function dormir(name, fl) {
+  const robot = name || process.env.OFFICE_ROBOT;
+  if (!robot) die('¿A quién? Uso: office dormir <robot> … (un robot que lo corre sin nombre se duerme a sí mismo).');
+  const kinds = ['hasta', 'manual', 'pr', 'nexus'].filter(k => fl[k] !== undefined);
+  if (kinds.length !== 1) die('Elige una sola condición: --hasta "<fecha ISO o HH:MM>" | --manual | --pr <repo#123> --evento <…> | --nexus <KEY> [--estado <…>].');
+  const cond =
+    kinds[0] === 'manual'
+      ? { kind: 'manual' }
+      : kinds[0] === 'hasta'
+        ? { kind: 'time', at: String(fl.hasta) }
+        : kinds[0] === 'pr'
+          ? { kind: 'pr', ref: String(fl.pr), event: typeof fl.evento === 'string' ? fl.evento : 'merged' }
+          : { kind: 'nexus', key: String(fl.nexus), to: typeof fl.estado === 'string' ? fl.estado : 'any' };
+  const r = await officeCall(memoriaPort(fl))('POST', `/api/robots/${encodeURIComponent(robot)}/dormir`, {
+    cond,
+    text: typeof fl.mensaje === 'string' ? fl.mensaje : ''
+  });
+  if (!r.ok) die(r.json.error || `Error ${r.status}`);
+  console.log(
+    r.json.mode === 'al-cerrar-turno'
+      ? `${robot} se irá a dormir cuando cierre este turno: la oficina le pedirá su resumen. Termina tu turno ahora, sin lanzar más tareas de fondo.`
+      : `${robot} se va a dormir.`
+  );
+}
+async function despertar(name, extra, fl) {
+  if (!name) die('Uso: office despertar <robot> ["mensaje extra"]');
+  const r = await officeCall(memoriaPort(fl))('POST', `/api/dormidos/${encodeURIComponent(name)}/despertar`, { text: extra });
+  if (!r.ok) die(r.json.error || `Error ${r.status}`);
+  console.log(`${name} despertó.`);
+}
+async function dormidosLs(fl) {
+  const r = await officeCall(memoriaPort(fl))('GET', '/api/dormidos');
+  if (!r.ok) die(r.json.error || `Error ${r.status}`);
+  const list = r.json.dormidos || [];
+  if (!list.length) return console.log('No hay robots dormidos.');
+  for (const d of list)
+    console.log(`${d.name}${d.title ? ` «${d.title}»` : ''}${d.sala ? ` · sala ${d.sala}` : ''} · ${d.condText}${d.lastError ? ` · ⚠ ${d.lastError}` : ''}`);
+}
+
 async function memoria(sub, rest, fl) {
   const port = memoriaPort(fl);
   const robot = process.env.OFFICE_ROBOT || '';
-  const call = async (method, p, body) => {
-    let res;
-    try {
-      res = await fetch(`http://127.0.0.1:${port}${p}`, {
-        method,
-        headers: { 'Content-Type': 'application/json' },
-        body: body ? JSON.stringify(body) : undefined
-      });
-    } catch {
-      die(`No pude hablar con la oficina en el puerto ${port}. ¿Está encendida? (office ls)`);
-    }
-    return { ok: res.ok, status: res.status, json: await res.json().catch(() => ({})) };
-  };
+  const call = officeCall(port);
   if (sub === 'buscar') {
     const q = rest.join(' ').trim();
     if (!q) die('Uso: office memoria buscar "<palabras>"');
@@ -633,7 +679,7 @@ async function memoria(sub, rest, fl) {
 
 /* ---------- main ---------- */
 const [cmd, ...args] = process.argv.slice(2);
-const BOOL_FLAGS = new Set(['despedir', 'yes', 'todo']);
+const BOOL_FLAGS = new Set(['despedir', 'yes', 'todo', 'manual']);
 const flags = {};
 const pos = [];
 for (let i = 0; i < args.length; i++) {
@@ -694,6 +740,15 @@ switch (cmd) {
   case 'memoria':
     await memoria(pos[0], pos.slice(1), flags);
     break;
+  case 'dormir':
+    await dormir(pos[0], flags);
+    break;
+  case 'despertar':
+    await despertar(pos[0], pos.slice(1).join(' ').trim(), flags);
+    break;
+  case 'dormidos':
+    await dormidosLs(flags);
+    break;
   case 'lobby':
     await lobby(pos[0]);
     break;
@@ -705,7 +760,7 @@ switch (cmd) {
       fs
         .readFileSync(fileURLToPath(import.meta.url), 'utf8')
         .split('\n')
-        .slice(1, 21)
+        .slice(1, 24)
         .map(l => l.replace(/^\/\/ ?/, ''))
         .join('\n')
     );

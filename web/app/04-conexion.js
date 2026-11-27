@@ -25,6 +25,7 @@ function connect() {
       st.inbox = m.inbox;
       st.routines = m.routines || [];
       st.salas = m.salas || [];
+      st.dormidos = m.dormidos || [];
       st.favorites = m.favorites || [];
       st.pins = m.pins || [];
       st.memoria = m.memoria || { notas: 0, propuestas: 0, porRevisar: 0 };
@@ -74,7 +75,8 @@ function connect() {
       if (st.view && !isRtView(st.view)) renderBoard();
       renderSalaChips();
       if (st.selected === '@war' || st.selected?.startsWith('@sala:')) schedulePanel();
-    } else if (m.type === 'routines') {
+    } else if (m.type === 'dormidos') onDormidos(m.dormidos);
+    else if (m.type === 'routines') {
       st.routines = m.routines;
       renderRoutineChips();
       renderMeta();

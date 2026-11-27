@@ -231,7 +231,7 @@ const TDECO = {
 };
 // colIdx: sala/rutina -> cuarto de la columna (estable mientras exista).
 const geo = { rows: BASE_ROWS, H: 100, rooms: [], roomOrder: [], roomEls: new Map(), sig: '', colIdx: new Map(), colSlots: [] };
-const extra = () => geo.H - 100;
+const extra = () => geo.H - 100 - (geo.dormH || 0); // filas extra de escritorios (el dormitorio va debajo y no cuenta)
 const py = y => (y / geo.H) * 100 + '%';
 const door = () => ({ x: 40, y: 99 + extra() });
 const coordDrop = () => ({ x: 42, y: CY });
@@ -258,6 +258,7 @@ const st = {
   fame: null,
   routines: [],
   salas: [],
+  dormidos: [], // robots mandados a dormir (daemon/lib/dormir.mjs); no confundir con isSleepy («Dormido: Xh sin actividad»)
   view: null,
   config: {},
   selected: null,

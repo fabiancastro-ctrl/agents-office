@@ -37,7 +37,7 @@ function blockedBy(r) {
   if (r.ask) return 'pregunta';
   if (r.needsPermission) return 'permiso';
   if (r.spawnReq) return 'pide robots';
-  if (r.summaryPending || r.relevoPending) return 'resumen en curso';
+  if (r.summaryPending || r.relevoPending || r.dormirPending) return 'resumen en curso';
   if (r.routine) return 'rutina';
   if (r.consoleLost) return 'consola caída';
   return null;
@@ -131,9 +131,10 @@ function snooze(r) {
   emit(r);
 }
 
-// Al llegar su resumen: se da de baja (queda archivado) y entra el robot nuevo, con el mismo nombre y aspecto.
-async function finishRelevo(r, summary) {
-  const old = {
+// Lo que hace falta para que un robot vuelva a entrar igual (nombre, aspecto, sala, cuenta, permisos…). Lo usan el relevo y
+// «Mandar a dormir» (dormir.mjs), que lo guarda en disco hasta despertarlo.
+function robotSnapshot(r) {
+  return {
     name: r.name,
     title: r.title || '',
     label: r.label,
@@ -155,6 +156,10 @@ async function finishRelevo(r, summary) {
     bg: bgList(r).map(b => `${b.kind}: ${b.what}`),
     tokens: ctxOf(r)?.tokens || 0
   };
+}
+// Al llegar su resumen: se da de baja (queda archivado) y entra el robot nuevo, con el mismo nombre y aspecto.
+async function finishRelevo(r, summary) {
+  const old = robotSnapshot(r);
   holdSala(old.sala); // su sala no se cierra (ni manda al que coordina a su escritorio) en el hueco hasta que entra el relevo
   try {
     return await relaunch(r, old, summary);
@@ -172,6 +177,15 @@ async function relaunch(r, old, summary) {
     `Si había algo en espera en segundo plano (CI, PR, despertador, monitor), esas tareas se cortaron con el relevo: vuelve a lanzarlas en segundo plano con lo que dice el resumen y sigue desde ahí. ` +
     `Si necesitas más contexto, pídemelo o búscalo en los documentos que menciona y en la memoria del proyecto.` +
     (old.bg.length ? `\n\n(La oficina veía en espera: ${old.bg.join('; ')}.)` : '');
+  return reenter(old, {
+    prompt,
+    origin: `Relevo por contexto de ${old.name} (${fmtK(old.tokens)}): sigue con su resumen`,
+    line: `Relevo por contexto: sigue a ${old.name} (${fmtK(old.tokens)} de contexto) con su resumen`
+  });
+}
+// Entra un robot con el nombre, aspecto, sala y ajustes de `old` (robotSnapshot) y el prompt dado. Si su sala ya no está, entra
+// sin ella. Lo comparten el relevo y el despertar de dormir.mjs. Lanza si no puede entrar (cupo, nombre ocupado, cuenta agotada).
+async function reenter(old, { prompt, origin, line }) {
   const launchArgs = {
     kind: 'libre',
     text: prompt,
@@ -185,7 +199,7 @@ async function relaunch(r, old, summary) {
     tools: old.tools,
     modelPick: old.modelPick,
     account: old.account,
-    origin: `Relevo por contexto de ${old.name} (${fmtK(old.tokens)}): sigue con su resumen`
+    origin
   };
   let n,
     noSala = '';
@@ -203,7 +217,7 @@ async function relaunch(r, old, summary) {
   n.salaNote = old.salaNote;
   if (old.request) n.request = old.request;
   if (Number.isInteger(old.baseColor)) n.baseColor = old.baseColor;
-  log(n, 'sys', `Relevo por contexto: sigue a ${old.name} (${fmtK(old.tokens)} de contexto) con su resumen`);
+  log(n, 'sys', line);
   emit(n);
   return n;
 }
@@ -219,4 +233,17 @@ setInterval(() => {
   }
 }, TICK_MS);
 
-export { blockedBy, check, isWait, check as checkRelevo, closed, decideRelevo, finishRelevo, RELEVO_ASK, snooze, startRelevo };
+export {
+  blockedBy,
+  check,
+  isWait,
+  check as checkRelevo,
+  closed,
+  decideRelevo,
+  finishRelevo,
+  reenter,
+  RELEVO_ASK,
+  robotSnapshot,
+  snooze,
+  startRelevo
+};

@@ -121,6 +121,8 @@ function view(r, withLog = false) {
     summaryPending: !!r.summaryPending,
     relevo: r.relevo && ['done', 'input'].includes(r.state) ? r.relevo : null,
     relevoPending: !!r.relevoPending,
+    dormirPending: !!r.dormirPending, // escribiendo el resumen para irse a dormir (dormir.mjs)
+    dormirReq: !!r.dormirReq, // se irá a dormir al cerrar su turno
     consoleLost: !!r.consoleLost,
     bg: bgList(r),
     permissionMode: r.permissionMode,

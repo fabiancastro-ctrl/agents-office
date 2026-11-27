@@ -650,6 +650,28 @@ async function checkRoutine(rt) {
   emitRoutines();
 }
 
+// Valida la condición de un despertador (PR, ticket de Nexus u hora). La comparte «Mandar a dormir» (dormir.mjs).
+async function cleanWakeCond(c = {}) {
+  if (c.kind === 'pr') {
+    const pr = await resolvePR(c.ref);
+    if (!WAKE_PR[c.event]) throw new Error('Elige qué esperar del PR.');
+    return { kind: 'pr', repo: pr.repo, number: pr.number, event: c.event, ref: String(c.ref).trim() };
+  }
+  if (c.kind === 'nexus') {
+    const key = String(c.key || '')
+      .trim()
+      .toUpperCase();
+    if (!/^[A-Z][A-Z0-9]{1,9}-\d{1,6}$/.test(key)) throw new Error('Ticket de Nexus inválido, ej. INT-40.');
+    return { kind: 'nexus', key, to: String(c.to || 'any').trim() || 'any' };
+  }
+  if (c.kind === 'time') {
+    const t = Date.parse(c.at);
+    if (!t) throw new Error('Elige la fecha y hora.');
+    return { kind: 'time', at: new Date(t).toISOString() };
+  }
+  throw new Error('Elige qué esperar.');
+}
+
 // Valida lo que llega del formulario y arma los campos de la rutina (sirve para crear, editar y la vista previa).
 async function buildRoutine(b) {
   if (b.permissionMode && !PERMISSION_MODES.has(b.permissionMode)) throw new Error('Modo de permisos inválido.');
@@ -670,22 +692,7 @@ async function buildRoutine(b) {
       .slice(0, 2000);
     f.name = trunc(b.name || trunc(f.text, 40), 60);
   } else if (type === 'wake') {
-    const c = b.cond || {};
-    if (c.kind === 'pr') {
-      const pr = await resolvePR(c.ref);
-      if (!WAKE_PR[c.event]) throw new Error('Elige qué esperar del PR.');
-      f.cond = { kind: 'pr', repo: pr.repo, number: pr.number, event: c.event, ref: String(c.ref).trim() };
-    } else if (c.kind === 'nexus') {
-      const key = String(c.key || '')
-        .trim()
-        .toUpperCase();
-      if (!/^[A-Z][A-Z0-9]{1,9}-\d{1,6}$/.test(key)) throw new Error('Ticket de Nexus inválido, ej. INT-40.');
-      f.cond = { kind: 'nexus', key, to: String(c.to || 'any').trim() || 'any' };
-    } else if (c.kind === 'time') {
-      const t = Date.parse(c.at);
-      if (!t) throw new Error('Elige la fecha y hora.');
-      f.cond = { kind: 'time', at: new Date(t).toISOString() };
-    } else throw new Error('Elige qué esperar.');
+    f.cond = await cleanWakeCond(b.cond);
     const w = b.wake || {};
     if (w.kind === 'say') {
       if (!w.robot) throw new Error('Elige a qué robot escribirle.');
@@ -874,6 +881,7 @@ async function rutinasApi(req, res, url, parts) {
 
 export {
   checkRoutine,
+  cleanWakeCond,
   createRoutine,
   emitRoutines,
   firstRun,
@@ -883,5 +891,6 @@ export {
   routineView,
   rutinasApi,
   saveRoutines,
-  updateRoutine
+  updateRoutine,
+  wakeCheck
 };

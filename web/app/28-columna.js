@@ -49,14 +49,16 @@ function salasPaneHtml() {
       const more = n > 6 ? `<span class="sn-more">+${n - 6}</span>` : '';
       const state = need
         ? `${icon('warn')} ${need === 1 ? `${esc(needers[0].name)} ${needWhy(needers[0])}` : `${need} te necesitan`}`
-        : done
+        : s.asleep
+          ? `${icon('sleep')} duerme · ${s.sleepers} robot${s.sleepers === 1 ? '' : 's'}`
+          : done
           ? '✓ terminó'
           : prog
             ? `${prog.ok}/${prog.n} entregaron`
             : n
               ? `${n} robot${n === 1 ? '' : 's'}`
               : 'sin robots';
-      return `<div class="sala-row sn-${tone}${st.view === s.id ? ' cur' : ''}" data-sala-go="${esc(s.id)}" role="button" tabindex="0" title="Entrar a la sala${s.owner ? ` · la armó ${esc(s.owner)}` : ' · sala de épica creada por ti'} · ${esc(s.auto ? 'equipo' : s.key || 'sin clave')}"><span class="sala-face">${salaFace(s)}</span><b class="sn-name">${esc(s.name)}</b><span class="sn-state">${state}</span><span class="sn-bots">${faces}${more}</span>${prog ? `<i class="rchip-bar${prog.ok === prog.n ? ' full' : ''}" style="--p:${Math.round((prog.ok * 100) / prog.n)}%" aria-hidden="true"></i>` : ''}</div>`;
+      return `<div class="sala-row sn-${tone}${s.asleep ? ' asleep' : ''}${st.view === s.id ? ' cur' : ''}" data-sala-go="${esc(s.id)}" role="button" tabindex="0" title="Entrar a la sala${s.owner ? ` · la armó ${esc(s.owner)}` : ' · sala de épica creada por ti'} · ${esc(s.auto ? 'equipo' : s.key || 'sin clave')}"><span class="sala-face">${salaFace(s)}</span><b class="sn-name">${esc(s.name)}</b><span class="sn-state">${state}</span><span class="sn-bots">${faces}${more}</span>${prog ? `<i class="rchip-bar${prog.ok === prog.n ? ' full' : ''}" style="--p:${Math.round((prog.ok * 100) / prog.n)}%" aria-hidden="true"></i>` : ''}</div>`;
     })
     .join('');
   return `${rows || '<p class="rc-empty">Sin salas. Crea una por épica de Jira.</p>'}<button type="button" class="btn sm ghost" data-col-new="salas">+ Nueva sala</button>`;

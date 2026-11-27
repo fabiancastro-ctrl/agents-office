@@ -304,6 +304,7 @@ const parentBusy = p =>
   !!p.hold ||
   !!p.ask ||
   !!p.summaryPending ||
+  !!p.dormirPending ||
   !!p.consoleLost;
 function reportToParent(r, lastMessage) {
   const p = r.parent && robots.get(r.parent);

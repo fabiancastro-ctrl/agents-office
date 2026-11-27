@@ -627,3 +627,75 @@ test('«!comando» sugerido por un robot: detección de recuadros en web/app/12-
   assert.ok(!out.includes('<img'), out);
   assert.ok(out.includes('class="cmd-go"') && out.includes('title="Enviar este comando a su consola"'));
 });
+
+test('dormir: «--hasta» entiende ISO, «AAAA-MM-DD HH:MM» y HH:MM (la próxima vez), y rechaza lo pasado o raro', async () => {
+  const d = await import('../daemon/lib/dormidos.mjs');
+  const now = new Date(2026, 10, 27, 15, 0).getTime(); // 27-nov-2026 15:00 hora local
+  assert.equal(d.parseUntil('16:30', now), new Date(2026, 10, 27, 16, 30).toISOString(), 'hoy si todavía no pasa');
+  assert.equal(d.parseUntil('09:00', now), new Date(2026, 10, 28, 9, 0).toISOString(), 'mañana si ya pasó');
+  assert.equal(d.parseUntil('2026-11-30 08:15', now), new Date(2026, 10, 30, 8, 15).toISOString());
+  assert.equal(d.parseUntil('2026-12-01T10:00', now), new Date(2026, 11, 1, 10, 0).toISOString());
+  assert.throws(() => d.parseUntil('25:00', now), /Hora inválida/);
+  assert.throws(() => d.parseUntil('ayer', now), /Elige la fecha/);
+  assert.throws(() => d.parseUntil('2026-11-01 10:00', now), /ya pasó/);
+});
+
+test('dormir: la condición se normaliza (manual, hora, PR, Nexus) y se decide si despierta sin salir de la oficina', async () => {
+  const d = await import('../daemon/lib/dormidos.mjs');
+  const now = new Date(2026, 10, 27, 15, 0).getTime();
+  assert.deepEqual(d.normCond({ kind: 'manual', basura: 1 }, now), { kind: 'manual' });
+  const t = d.normCond({ kind: 'time', at: '2026-11-28 09:00' }, now);
+  assert.equal(t.kind, 'time');
+  assert.equal(d.isDue(t, now), false);
+  assert.equal(d.isDue(t, Date.parse(t.at)), true, 'a la hora, despierta');
+  assert.equal(d.isDue({ kind: 'manual' }, now + 1e12), false, 'manual nunca despierta solo');
+  const pr = d.normCond({ kind: 'pr', repo: 'NR-2-0/nr-frontend', number: '472', event: 'merged' }, now);
+  assert.deepEqual(pr, { kind: 'pr', repo: 'NR-2-0/nr-frontend', number: 472, event: 'merged', ref: 'NR-2-0/nr-frontend#472' });
+  assert.equal(d.isDue(pr, now), null, 'un PR hay que preguntarlo afuera (wakeCheck)');
+  assert.throws(() => d.normCond({ kind: 'pr', repo: 'x', number: 1, event: 'merged' }, now), /PR inválido/);
+  assert.throws(() => d.normCond({ kind: 'pr', repo: 'a/b', number: 1, event: 'volar' }, now), /qué esperar del PR/);
+  assert.deepEqual(d.normCond({ kind: 'nexus', key: ' int-40 ' }, now), { kind: 'nexus', key: 'INT-40', to: 'any' });
+  assert.throws(() => d.normCond({ kind: 'nexus', key: 'mal' }, now), /Ticket de Nexus inválido/);
+  assert.throws(() => d.normCond({}, now), /Elige cuándo/);
+  // Lo que se lee bajo la cama.
+  assert.equal(d.condText({ kind: 'manual' }), 'espera tu aviso');
+  assert.equal(d.condText(t), 'despierta 28-nov 09:00');
+  assert.equal(d.condText(pr), 'espera: nr-frontend#472 mergeado');
+  assert.equal(d.condText({ kind: 'nexus', key: 'INT-40', to: 'completed' }), 'espera: INT-40 se complete');
+});
+
+test('dormir: la lista se guarda en dormidos.json, se recarga y no guarda a los que todavía se están yendo', async () => {
+  const d = await import('../daemon/lib/dormidos.mjs');
+  const snap = { name: 'lara', title: 'PR 9', color: 3, look: { ant: 1 }, sala: 'aaaa1111', account: 'b', tools: [], bg: ['shell: gh run watch'] };
+  const a = d.makeDormido(snap, { summary: ' ## Resumen ', text: ' sigue ', cond: { kind: 'manual' }, group: 'aaaa1111', arch: { id: 'x1', summaryPath: '/tmp/r.md' } });
+  assert.equal(a.summary, '## Resumen');
+  assert.equal(a.text, 'sigue');
+  assert.equal(a.summaryPath, '/tmp/r.md');
+  assert.equal(a.lastError, '');
+  const b = d.makeDormido({ name: 'beto' }, { summary: 's', cond: { kind: 'manual' } });
+  b.pending = true;
+  fs.mkdirSync(process.env.OFFICE_DATA, { recursive: true });
+  d.dormidos.push(a, b);
+  d.saveDormidos();
+  const file = path.join(process.env.OFFICE_DATA, 'dormidos.json');
+  const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.deepEqual(saved.map(x => x.name), ['lara'], 'beto aún se está yendo: no se guarda');
+  assert.equal(d.findDormido('beto'), undefined, 'ni se encuentra');
+  assert.equal(d.listView().length, 1);
+  assert.equal(d.listView()[0].condText, 'espera tu aviso');
+  assert.equal(d.dormidosDeSala('aaaa1111').length, 1, 'su sala sabe que tiene un dormido');
+  const again = await import('../daemon/lib/dormidos.mjs?recarga'); // otra instancia del módulo: lee el archivo como al arrancar
+  assert.equal(again.dormidos.length, 1);
+  assert.equal(again.dormidos[0].name, 'lara');
+  assert.deepEqual(again.dormidos[0].look, { ant: 1 });
+  assert.equal(again.dormidos[0].group, 'aaaa1111');
+  d.dormidos.length = 0;
+});
+
+test('dormir: un robot escribiendo su resumen para dormir cuenta como «resumen en curso» (no se relevan ni duermen dos veces)', async () => {
+  const rel = await import('../daemon/lib/relevo.mjs');
+  assert.equal(rel.blockedBy({ dormirPending: true }), 'resumen en curso');
+  assert.equal(rel.blockedBy({ pendingSubs: 1 }), 'subagentes');
+  assert.equal(rel.blockedBy({ needsPermission: true }), 'permiso');
+  assert.equal(rel.blockedBy({}), null);
+});

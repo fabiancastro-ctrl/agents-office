@@ -67,14 +67,18 @@ function layout(incoming) {
       re.el.querySelector('.sala-empty')?.toggleAttribute('hidden', sp.n > 0);
     }
   }
-  const sig = (v ? v + '@' + Math.round((MAP.clientWidth || 0) / 40) : '') + '|' + rows + '|' + specs.map(sp => `${sp.id}:${sp.maxSlot}`).join(',');
+  // Dormitorio: un cuarto con camas bajo los escritorios, solo si hay dormidos y no estás dentro de una sala (6 camas por fila).
+  const dormH = v || !st.dormidos.length ? 0 : 6 + 15 * Math.ceil(st.dormidos.length / 6);
+  const sig =
+    (v ? v + '@' + Math.round((MAP.clientWidth || 0) / 40) : '') + '|' + rows + '|' + specs.map(sp => `${sp.id}:${sp.maxSlot}`).join(',') + '|d' + dormH;
   if (sig === geo.sig) return;
   geo.sig = sig;
   geo.rows = rows;
+  geo.dormH = dormH;
   // Dentro de una sala el mapa es solo ella, a todo lo ancho; en la oficina, los escritorios y debajo la franja de tu escritorio.
   if (v) salaGeom(Math.max(0, ...specs.map(sp => sp.maxSlot + 1)));
   geo.rooms = v ? specs.map(sp => ({ ...sp, top: 2, boxH: SV.H - 4, h: SV.H - 2 })) : [];
-  geo.H = v ? SV.H : 43 + rows * ROW_H + 5;
+  geo.H = v ? SV.H : 43 + rows * ROW_H + 5 + dormH;
   MAP.classList.toggle('sala-view', !!v);
   const e = extra();
   MAP.style.aspectRatio = `16 / ${((10 * geo.H) / 100).toFixed(3)}`;
@@ -98,6 +102,10 @@ function layout(incoming) {
   setRect($('.door'), 36, 97.2 + e, 8, 2.8);
   document.querySelectorAll('.win').forEach((w, k) => setRect(w, 15.5 + k * COL_DX, 37.1, 4.2, 1.8)); // en los huecos entre escritorios
   setRect($('.deco.coffee'), 29.5, 27.5, 1.5, 5.5);
+  const dorm = $('#room-dorm');
+  dorm.hidden = !dormH;
+  if (dormH) setRect(dorm, 2, geo.H - dormH + 0.5, OFFICE_R - 2, dormH - 1.5); // debajo de la puerta, a lo ancho de la oficina
+  renderDormitorio();
   // Pasillo y columna de salas, de arriba a abajo del mapa.
   setRect($('#corridor'), CORR.x, 3, CORR.w, geo.H - 6);
   setRect($('.room.r-war'), SALA_COL.x, 3, SALA_COL.w, geo.H - 6);
