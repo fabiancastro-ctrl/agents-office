@@ -594,10 +594,14 @@ code{font-family:var(--mono);font-size:11.5px;background:var(--panel-2);padding:
 .kbar::after{content:"";position:absolute;inset:0 auto 0 0;width:var(--p);border-radius:2px;background:var(--k);transition:width .6s}
 
 /* ---------- tarjetas por robot ---------- */
-.cards{position:sticky;top:68px;max-height:calc(100vh - 84px);overflow:auto;display:grid;gap:12px;align-content:start;padding-right:2px;scrollbar-width:thin}
+/* The column is as tall as the window and does not scroll: the tabs stay put and only the list under them scrolls. */
+.cards{position:sticky;top:68px;height:calc(100vh - 84px);display:flex;flex-direction:column;gap:6px;min-height:0;overflow:hidden}
 #cards{display:grid;gap:12px;align-content:start}
+#cards,.cpane{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;padding-right:4px;scrollbar-width:thin}
+/* With the text size (Aa) the column is zoomed: its height and offset are divided back so it still fits the window. */
+html[data-fz] .cards{top:calc(68px / var(--fz));height:calc((100vh - 84px) / var(--fz))}
 /* Tabs Robots / Salas / Rutinas: sticky at the top of the column, with a counter (amber when something needs you) */
-.ctabs{position:sticky;top:0;z-index:3;display:flex;gap:4px;padding:2px 0 6px;background:var(--bg)}
+.ctabs{flex:none;z-index:3;display:flex;gap:4px;padding:2px 0 6px;background:var(--bg)}
 .ctab{flex:1;display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:var(--ctl-h);background:transparent;border:1px solid var(--line);border-radius:var(--ctl-r);color:var(--muted);font-size:var(--fs-3);font-weight:600}
 .ctab:hover{color:var(--ink);border-color:var(--wall)}
 .ctab.on{background:var(--panel-2);color:var(--ink);border-color:var(--amber)}
@@ -686,7 +690,8 @@ details.rc-sec[open]>summary h4::after{transform:rotate(90deg)}
 
 @media (max-width:1180px){
   .office{grid-template-columns:minmax(0,1fr)}
-  .cards{position:static;max-height:none;overflow:visible}
+  .cards,html[data-fz] .cards{position:static;height:auto;overflow:visible}
+  #cards,.cpane{overflow:visible}
   .rc-sec{grid-template-columns:repeat(auto-fill,minmax(280px,1fr))}
   .rc-sec>h4,.rc-sec>summary,.rc-sec>.rc-empty{grid-column:1/-1}
 }
@@ -927,7 +932,8 @@ kbd{font-family:var(--mono);font-size:11px;background:#1d2533;border:1px solid v
 /* vista compacta: sin mapa, tarjetas en columnas por estado */
 body.compact .map-wrap{display:none}
 body.compact .office{grid-template-columns:minmax(0,1fr)}
-body.compact .cards{position:static;max-height:none;overflow:visible}
+body.compact .cards,html[data-fz] body.compact .cards{position:static;height:auto;overflow:visible}
+body.compact #cards,body.compact .cpane{overflow:visible}
 body.compact #cards{grid-template-columns:repeat(auto-fit,minmax(300px,1fr));align-items:start;gap:14px}
 body.compact #cards>.rc-zero{grid-column:1/-1}
 body.compact .main-col{order:2}
