@@ -27,7 +27,6 @@ const BREAK_TALK = [
   '¿Quién rompió production?',
   'Pausa activa',
   'Esperando encargo…',
-  '¿Un ping-pong?',
   'Ojo con el %w',
   'Nada de ORMs, ¿eh?',
   'Volví de un review-deep',

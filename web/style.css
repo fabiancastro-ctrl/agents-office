@@ -148,9 +148,6 @@ table.usage tr.cur td{color:var(--ink);font-weight:600}
 .btable{background:radial-gradient(ellipse at 50% 40%,#a3825f,#7d6048);border-radius:50%;box-shadow:0 4px 0 #5b4433,0 8px 10px rgba(0,0,0,.35)}
 .btable::before,.btable::after{content:"";position:absolute;top:22%;width:9%;height:32%;background:#e8edf4;border-radius:1px 1px 3px 3px}
 .btable::before{left:30%} .btable::after{left:62%}
-.pingpong{background:linear-gradient(90deg,transparent 49%,#e8edf4 49% 51%,transparent 51%),linear-gradient(#2f7d5b,#246348);border:2px solid #e8edf4;border-radius:2px;box-shadow:0 4px 0 #1b4a36,0 8px 10px rgba(0,0,0,.35)}
-.pingpong .ball{position:absolute;left:8%;top:40%;width:6px;height:6px;border-radius:50%;background:#f3b74f;animation:pingpong 1.4s ease-in-out infinite alternate}
-@keyframes pingpong{0%{left:6%;top:55%}50%{top:15%}100%{left:90%;top:50%}}
 .bcoffee{background:linear-gradient(#4a5466 0 22%,#262d38 22% 62%,#4a5466 62%);border-radius:4px 4px 2px 2px;box-shadow:0 4px 6px rgba(0,0,0,.4)}
 .bcoffee::before{content:"";position:absolute;left:28%;top:30%;width:44%;height:16%;background:#f3b74f;border-radius:2px;box-shadow:0 0 6px rgba(243,183,79,.6)}
 .bcoffee::after{content:"";position:absolute;left:32%;top:48%;width:36%;height:12%;background:#e8edf4;border-radius:0 0 2px 2px}
@@ -1091,7 +1088,6 @@ html[data-theme=light] .sub-row{background:#ece9fb;color:#3b2f86}
 .map-wrap[data-mt=nave] .desk .dn{color:#2b6f66}
 .map-wrap[data-mt=nave] .sofa{background:linear-gradient(#e6edf5,#aebccb);border-radius:22px;box-shadow:inset 0 -4px 0 #5fcbb9,0 4px 0 #5b6b7e,0 0 14px rgba(95,203,185,.25)}
 .map-wrap[data-mt=nave] .btable{background:radial-gradient(circle,rgba(95,203,185,.6) 0 28%,rgba(95,203,185,.15) 55%,#1a2a3a 70%);box-shadow:0 0 16px rgba(95,203,185,.45),0 4px 0 #0b1420}
-.map-wrap[data-mt=nave] .pingpong{background:linear-gradient(90deg,transparent 49%,#5fcbb9 49% 51%,transparent 51%),repeating-linear-gradient(90deg,rgba(95,203,185,.18) 0 1px,transparent 1px 10px),#0f2233;border-color:#5fcbb9;box-shadow:0 0 12px rgba(95,203,185,.4)}
 .map-wrap[data-mt=nave] .map .win{border-radius:999px;border-color:#8fb4dd;background:radial-gradient(circle at 20% 30%,#fff 0 1px,transparent 1.5px),radial-gradient(circle at 70% 65%,#fff 0 1px,transparent 1.5px),radial-gradient(circle at 45% 50%,#cfe 0 .8px,transparent 1.2px),linear-gradient(#050914,#121c3a);box-shadow:0 0 10px rgba(95,203,185,.3)}
 .map-wrap[data-mt=nave] .map .win::after{display:none}
 .map-wrap[data-mt=nave] .corridor{background:repeating-linear-gradient(0deg,transparent 0 10px,rgba(95,203,185,.6) 10px 18px) 50% 0/2px 100% no-repeat,linear-gradient(90deg,#0c1626,#13233a 50%,#0c1626);border-left:2px solid #3d6c96;border-right:2px solid #3d6c96}
@@ -1118,7 +1114,6 @@ html[data-theme=light] .sub-row{background:#ece9fb;color:#3b2f86}
 .map-wrap[data-mt=biblioteca] .desk .chair{border-radius:9px 9px 4px 4px;background:radial-gradient(circle,#a0503f 0 1px,transparent 1.5px) 0 0/6px 6px,linear-gradient(#7a2e24,#541d16)}
 .map-wrap[data-mt=biblioteca] .sofa{border-radius:10px 10px 4px 4px;background:radial-gradient(circle,#173a28 0 1.2px,transparent 1.8px) 3px 3px/10px 8px,linear-gradient(#2f6b4a,#22503a);box-shadow:inset 0 6px 0 #3a7d57,0 4px 0 #163524,0 8px 10px rgba(0,0,0,.35)}
 .map-wrap[data-mt=biblioteca] .btable{background:radial-gradient(ellipse at 50% 40%,#7a5338,#4a2f1e);box-shadow:0 4px 0 #2a1a10,0 8px 10px rgba(0,0,0,.35)}
-.map-wrap[data-mt=biblioteca] .pingpong{background:radial-gradient(circle at 3% 6%,#111 0 3px,transparent 4px),radial-gradient(circle at 97% 6%,#111 0 3px,transparent 4px),radial-gradient(circle at 3% 94%,#111 0 3px,transparent 4px),radial-gradient(circle at 97% 94%,#111 0 3px,transparent 4px),linear-gradient(#2f7d4b,#23633a);border:4px solid #5f3f29;box-shadow:0 4px 0 #3b2617,0 8px 10px rgba(0,0,0,.35)}
 .map-wrap[data-mt=biblioteca] .map .win{border-radius:12px 12px 2px 2px;border-color:#7a5236}
 .map-wrap[data-mt=biblioteca] .corridor{background:linear-gradient(90deg,transparent 0 14%,#c9a227 14% 17%,#8f2e2e 17% 83%,#c9a227 83% 86%,transparent 86%),repeating-linear-gradient(0deg,rgba(0,0,0,.2) 0 1px,transparent 1px 11px),#2a1d15;border:0}
 .map-wrap[data-mt=biblioteca] .door{background:linear-gradient(90deg,#5f3f29 0 48%,#c9a227 48% 52%,#5f3f29 52%)}
@@ -1160,7 +1155,6 @@ html[data-theme=light] .sub-row{background:#ece9fb;color:#3b2f86}
 .map-wrap[data-mt=bosque] .desk .chair{left:37%;width:26%;height:52%;border-radius:50%;background:radial-gradient(circle,#c9a77a 0 18%,#a8835a 19% 28%,#c9a77a 29% 50%,#6b4a2f 52%)}
 .map-wrap[data-mt=bosque] .sofa{border-radius:999px;background:linear-gradient(#8a6843,#5a4229);box-shadow:inset 0 3px 0 #a8835a,inset -10px 0 0 #c9a77a,0 4px 0 #3b2a17,0 8px 10px rgba(0,0,0,.35)}
 .map-wrap[data-mt=bosque] .btable{background:radial-gradient(circle,#c9a77a 0 10%,#a8835a 11% 16%,#c9a77a 17% 32%,#a8835a 33% 38%,#c9a77a 39% 60%,#6b4a2f 62%)}
-.map-wrap[data-mt=bosque] .pingpong{border-color:#c9a77a;box-shadow:0 4px 0 #3b2a17,0 8px 10px rgba(0,0,0,.35)}
 .map-wrap[data-mt=bosque] .map[data-tod=day] .win,.map-wrap[data-mt=bosque] .map[data-tod=morning] .win{background:linear-gradient(#bfe3a8,#7fc48a)}
 .map-wrap[data-mt=bosque] .corridor{background:radial-gradient(ellipse at 30% 20%,#8b8a7a 0 4px,transparent 5px) 0 0/100% 70px,radial-gradient(ellipse at 70% 60%,#7a796a 0 3px,transparent 4px) 0 0/100% 50px,linear-gradient(90deg,#1f2e1e,#5a4a33 22% 78%,#1f2e1e);border:0}
 .map-wrap[data-mt=bosque] .door{background:repeating-linear-gradient(90deg,#6b4a2f 0 6px,#4a3220 6px 8px)}
@@ -1185,7 +1179,6 @@ html[data-theme=light] .sub-row{background:#ece9fb;color:#3b2f86}
 .map-wrap[data-mt=playa] .sofa{border-radius:6px;background:repeating-linear-gradient(90deg,#2a9fd6 0 10px,#f2ead8 10px 20px);box-shadow:0 4px 0 rgba(0,0,0,.18)}
 .map-wrap[data-mt=playa] .btable{background:conic-gradient(#e05a47 0 12.5%,#f2ead8 0 25%,#e05a47 0 37.5%,#f2ead8 0 50%,#e05a47 0 62.5%,#f2ead8 0 75%,#e05a47 0 87.5%,#f2ead8 0);box-shadow:0 6px 10px rgba(0,0,0,.25)}
 .map-wrap[data-mt=playa] .btable::before,.map-wrap[data-mt=playa] .btable::after{display:none}
-.map-wrap[data-mt=playa] .pingpong{background:linear-gradient(90deg,transparent 49%,#f2ead8 49% 51%,transparent 51%),#dcbc7e;border-color:#f2ead8;box-shadow:0 3px 0 rgba(0,0,0,.18)}
 .map-wrap[data-mt=playa] .corridor{background:repeating-linear-gradient(0deg,#9c7a4c 0 14px,#6f522e 14px 16px);border:0}
 .map-wrap[data-mt=playa] .corridor span{color:#f2ead8}
 .map-wrap[data-mt=playa] .door{background:repeating-linear-gradient(90deg,#e2cc86 0 3px,#a8832f 3px 4px)}
@@ -1211,8 +1204,6 @@ html[data-theme=light] .sub-row{background:#ece9fb;color:#3b2f86}
 .map-wrap[data-mt=nieve] .sofa{border-radius:12px;background:radial-gradient(circle,#fff 0 2px,transparent 2.5px) 0 0/7px 7px,linear-gradient(#e8eef4,#b9c7d4);box-shadow:inset 0 5px 0 #f7fbff,0 4px 0 #8a9db0,0 8px 10px rgba(0,0,0,.3)}
 .map-wrap[data-mt=nieve] .btable{background:radial-gradient(ellipse at 50% 40%,#eedab2,#bfa275)}
 .map-wrap[data-mt=nieve] .btable::before,.map-wrap[data-mt=nieve] .btable::after{background:#8a4a2f}
-.map-wrap[data-mt=nieve] .pingpong{background:linear-gradient(90deg,transparent 49%,#d1585d 49% 51%,transparent 51%),linear-gradient(90deg,transparent 31%,#5d8fd1 31% 33%,transparent 33% 67%,#5d8fd1 67% 69%,transparent 69%),#eef5fb;border-color:#9ab8cf;border-radius:10px;box-shadow:0 4px 0 #6d8aa3}
-.map-wrap[data-mt=nieve] .pingpong .ball{background:#111}
 .map-wrap[data-mt=nieve] .map .win{background:linear-gradient(135deg,#f4f9fd,#b9d6ea);border-color:#f4f9fd}
 .map-wrap[data-mt=nieve] .corridor{background:radial-gradient(3px 5px at 35% 30%,rgba(110,140,170,.45) 0 90%,transparent 100%) 0 0/100% 40px,radial-gradient(3px 5px at 65% 70%,rgba(110,140,170,.45) 0 90%,transparent 100%) 0 0/100% 40px,#e8f0f6;border:0}
 .map-wrap[data-mt=nieve] .corridor span{color:#4c6a85}
@@ -1244,8 +1235,6 @@ html[data-theme=light] .sub-row{background:#ece9fb;color:#3b2f86}
 .map-wrap[data-mt=dojo] .sofa{border-radius:3px;background:linear-gradient(#45578a,#33416b);box-shadow:inset 0 4px 0 #5b6fa3,0 4px 0 #3a2a22,0 8px 10px rgba(0,0,0,.3)}
 .map-wrap[data-mt=dojo] .btable{background:radial-gradient(ellipse at 50% 40%,#6a3326,#3a1d16);box-shadow:0 3px 0 #1b0c08,0 6px 8px rgba(0,0,0,.3)}
 .map-wrap[data-mt=dojo] .btable::before,.map-wrap[data-mt=dojo] .btable::after{background:#9cbf6a}
-.map-wrap[data-mt=dojo] .pingpong{background:radial-gradient(circle at 30% 50%,#6b6b6b 0 7%,transparent 8%),radial-gradient(circle at 72% 40%,#7a7a7a 0 5%,transparent 6%),repeating-radial-gradient(circle at 30% 50%,transparent 0 4px,rgba(0,0,0,.1) 4px 5px),#e6dcc0;border:3px solid #3a2a22;border-radius:2px;box-shadow:0 3px 0 #24110c}
-.map-wrap[data-mt=dojo] .pingpong .ball{display:none}
 .map-wrap[data-mt=dojo] .map .win{background:linear-gradient(90deg,transparent 48%,#3a2a22 48% 52%,transparent 52%),repeating-linear-gradient(0deg,#f2ead8 0 4px,#3a2a22 4px 5px);border-color:#3a2a22;box-shadow:0 0 8px rgba(242,234,216,.25)}
 .map-wrap[data-mt=dojo] .map .win::after{display:none}
 .map-wrap[data-mt=dojo] .corridor{background:repeating-linear-gradient(0deg,#6b4a30 0 10px,#5a3d26 10px 11px);border-left:3px solid #2a1d15;border-right:3px solid #2a1d15}
@@ -1270,7 +1259,6 @@ html[data-theme=light] .sub-row{background:#ece9fb;color:#3b2f86}
 .map-wrap[data-mt=arcade] .desk .chair{background:linear-gradient(#ff3fa4,#b02a74);box-shadow:0 0 8px rgba(255,63,164,.6)}
 .map-wrap[data-mt=arcade] .sofa{border-radius:10px;background:linear-gradient(#6b2fd6,#4a1fa0);box-shadow:inset 0 5px 0 #8a4fff,0 4px 0 #2a1060,0 6px 14px rgba(255,63,164,.5)}
 .map-wrap[data-mt=arcade] .btable{background:radial-gradient(circle,#1f1638 0 56%,#38e8ff 58% 63%,#1f1638 65%);box-shadow:0 0 14px rgba(56,232,255,.5)}
-.map-wrap[data-mt=arcade] .pingpong{background:radial-gradient(circle,transparent 0 13%,#ff3fa4 14% 16%,transparent 17%),linear-gradient(90deg,transparent 49%,#ff3fa4 49% 51%,transparent 51%),radial-gradient(rgba(56,232,255,.35) 0 1px,transparent 1.5px) 0 0/6px 6px,#101a3a;border-color:#38e8ff;border-radius:8px;box-shadow:0 0 12px rgba(56,232,255,.5)}
 .map-wrap[data-mt=arcade] .map .win{background:linear-gradient(#2a0f4a,#ff3fa4);border-color:#38e8ff;box-shadow:0 0 8px rgba(56,232,255,.5)}
 .map-wrap[data-mt=arcade] .corridor{background:linear-gradient(90deg,#ff3fa4 0 2px,transparent 2px calc(100% - 2px),#ff3fa4 calc(100% - 2px)),radial-gradient(circle,#f3e24f 0 2px,transparent 2.5px) 50% 0/100% 16px repeat-y,#0b0618;border:0;box-shadow:inset 0 0 10px rgba(255,63,164,.4)}
 .map-wrap[data-mt=arcade] .door{background:#0b0618;box-shadow:inset 0 0 0 2px #38e8ff,0 0 10px #38e8ff}

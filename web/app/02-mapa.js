@@ -91,7 +91,6 @@ function layout(incoming) {
   setRect($('.deco.sofa.s2'), 16.6, 7.5, 11.5, 5);
   setRect($('.deco.btable'), 5, 21, 10, 4);
   setRect($('.deco.bcoffee'), 32.4, 16, 2.8, 8);
-  setRect($('.deco.pingpong'), 17, 20.5, 13.5, 4.5);
   setRect($('#tboard'), 29, 7.4, 4.6, 8); // below the «N en pausa» count, above the pot
   setRect($('#room-open'), 2, 38, OFFICE_R - 2, 59 + e);
   setRect($('#room-coord'), 36.5, 3, 31, 30);
