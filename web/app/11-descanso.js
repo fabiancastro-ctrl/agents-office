@@ -84,7 +84,8 @@ function tickBreak() {
     target = breakTarget();
   if (bots.length < target) spawnBreakBot();
   else if (bots.length > target) leaveBreak(pick(bots));
-  else if (bots.length && Math.random() < 0.15) leaveBreak(pick(bots)); // rotan: uno se va y el próximo tick entra otro
+  else if (bots.length && !quiet() && Math.random() < 0.15) leaveBreak(pick(bots)); // rotan: uno se va y el próximo tick entra otro
+  if (quiet()) return void ($('#break-n').textContent = `${brk.bots.size} en pausa`); // nobody sees it: no walking or chatting
   const idle = [...brk.bots.values()].filter(x => !x.el.classList.contains('moving'));
   if (idle.length && Math.random() < 0.35) {
     const x = pick(idle),

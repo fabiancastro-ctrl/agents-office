@@ -306,3 +306,8 @@ function accountField(id, label, { value = '', attrs = '', weekly = false } = {}
   const main = st.config.accounts.find(a => a.principal);
   return `<div class="field"><label for="${id}">${label}</label><select id="${id}" ${attrs}><option value=""${sel('')}>Por defecto (cuenta activa: ${esc(accountLabel(st.config.activeAccount || 'principal'))})</option><option value="principal"${sel('principal')}>Principal (siempre ~/.claude)${main ? pct(main) : ''}</option>${others}<option value="auto"${sel('auto')}>Automática (la de más cuota libre)</option></select></div>`;
 }
+
+// Fluidez: la vida decorativa (descanso, gata, café, ojos que siguen el puntero, gestos CSS) descansa cuando nadie la ve
+// (pestaña oculta o mapa fuera de pantalla: calm.paused) o con el modo ligero (calm.light). Se calcula en 23-legibilidad.js.
+const calm = { paused: false, light: false, mode: 'auto', heavy: false };
+const quiet = () => document.hidden || calm.paused || calm.light;

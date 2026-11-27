@@ -8,7 +8,7 @@ const COFFEE_SPOT = { x: 33.4, y: 27 };
 const coffee = { last: new Map(), busy: false };
 const quietMs = d => Date.now() - (Date.parse(d.lastEventAt || d.timeline?.at(-1)?.at || '') || Date.now()); // sin actividad desde
 setInterval(() => {
-  if (st.view || document.hidden || coffee.busy) return;
+  if (st.view || quiet() || coffee.busy) return;
   const now = Date.now();
   const cand = [...st.robots.values()].filter(
     a =>

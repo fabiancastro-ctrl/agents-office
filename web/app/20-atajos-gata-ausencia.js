@@ -124,6 +124,11 @@ function catGo(x, y, then) {
   }, ms);
 }
 function catLife() {
+  if (quiet()) {
+    clearTimeout(cat.timer);
+    cat.timer = setTimeout(catLife, 4000); // resting: look again later
+    return;
+  }
   const r = Math.random();
   // ¿Alguien lleva más de 20 min trabajando? Se le echa a dormir al lado.
   const busy = [...st.robots.values()].filter(

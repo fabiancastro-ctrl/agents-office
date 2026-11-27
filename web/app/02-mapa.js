@@ -683,7 +683,7 @@ function placeAt(a, p) {
 }
 async function walkTo(a, dest) {
   if (!a.data) {
-    if (st.view) placeAt(a, dest);
+    if (st.view || quiet()) placeAt(a, dest); // nobody sees it (or light mode): no walk, no layout per frame
     else await walkSteps(a, dest);
     return;
   } // los de la sala de descanso no tienen puesto ni sala

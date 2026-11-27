@@ -2338,3 +2338,25 @@ html[data-theme=light] .md-chat .cmd-box{background:#1d2533}
 .dorm-card .dlg-foot{display:flex;justify-content:flex-end;gap:8px;margin-top:12px}
 .dm-edit{border-top:1px solid var(--line);margin-top:12px}
 .dorm-note{margin:8px 0}
+
+/* ---------- Fluidez: lo decorativo se queda quieto ----------
+   html.calm  = nadie mira el mapa (pestaña oculta, mapa fuera de pantalla): se pausa lo decorativo.
+   html.light = modo ligero (Ajustes > Modo ligero): los mismos gestos quedan quietos.
+   Lo que informa (alertas, estados, quién te necesita, pasos al caminar) sigue animado. Las animaciones dentro de un
+   <svg> corren en el hilo principal (un recálculo de estilo por cuadro cada una): por eso son las primeras en callar. */
+html:is(.calm,.light) .robot:not(.lost):not(.poweron):not(.moving) :is(.eye,.head,.antg,.hd-refl){animation-play-state:paused}
+html:is(.calm,.light) .robot:not(.lost):not(.poweron):not(.moving):not(.dance) > svg{animation-play-state:paused}
+html:is(.calm,.light) .eye,html:is(.calm,.light) .robot.st-done:not(.moving) .arm-r{animation-play-state:paused}
+html:is(.calm,.light) :is(.on-break,.on-break *,.ocat,.ocat *,.deco *,#tdeco *,.flame,.bed-z,.robot.flyer > svg,.robot.flyer .shadow,.growth *){animation-play-state:paused!important}
+/* Pseudo-elementos: no caben dentro de :is() */
+html.calm .robot.coffee .cup::before,html.light .robot.coffee .cup::before,
+html.calm .robot.sleepy::after,html.light .robot.sleepy::after,
+html.calm .desk.on .mon::before,html.light .desk.on .mon::before,
+html.calm #tdeco *::before,html.light #tdeco *::before,html.calm #tdeco *::after,html.light #tdeco *::after,
+html.calm .on-break *::before,html.light .on-break *::before,html.calm .on-break::before,html.light .on-break::before{animation-play-state:paused!important}
+/* Las tres señales de la pantalla del robot nacen en opacity:0 y se animan: quietas se verían vacías, así que se fijan visibles. */
+html:is(.calm,.light) .p-chars text{animation:none;opacity:.85}
+html:is(.calm,.light) .p-waves path{animation:none;opacity:.7}
+html:is(.calm,.light) .p-think circle{animation:none;opacity:.85}
+html:is(.calm,.light) .robot .led{animation:none;opacity:1}
+html.calm .map.party *,html.calm .party-fx *{animation-play-state:paused!important}

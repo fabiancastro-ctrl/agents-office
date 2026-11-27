@@ -720,7 +720,7 @@ function gazeStep() {
   gaze.on = now;
 }
 MAP.addEventListener('pointermove', e => {
-  if (e.pointerType === 'touch' || noMotion()) return;
+  if (e.pointerType === 'touch' || noMotion() || quiet()) return;
   gaze.x = e.clientX;
   gaze.y = e.clientY;
   gaze.out = false;
