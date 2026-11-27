@@ -160,30 +160,32 @@ onClick('[data-dormir-robot]', () => {
 onClick('[data-dormir-sala]', el => openDormirBox({ kind: 'sala', id: el.dataset.dormirSala }));
 
 /* ---------- Dormitorio (mapa) ---------- */
-// Un cuarto más de la columna de salas, el primero, del tamaño de una sala y solo si hay dormidos (renderSalaCol lo dibuja).
-// Por fuera, como una sala: su cartel con las caras de los dormidos (clic en una: su ventanita). Clic en el cuarto: las camas.
-function dormSlotHtml() {
-  const list = st.dormidos || [];
-  if (!list.length) return '';
-  const err = list.filter(d => d.lastError);
-  const faces =
-    list
-      .slice(0, 5)
-      .map(
-        d =>
-          `<span class="sn-bot dz${d.lastError ? ' err' : ''}" data-dorm="${esc(d.id)}" title="${esc(`${d.name} · ${d.lastError ? `no pudo despertar: ${d.lastError}` : d.condText}. Clic: verlo y despertarlo`)}">${robotHead(COLORS[d.color % COLORS.length], lookOf(d.name, null, d))}<b aria-hidden="true">z</b></span>`
-      )
-      .join('') + (list.length > 5 ? `<span class="sn-more">+${list.length - 5}</span>` : '');
-  const state = err.length
-    ? `${icon('warn')} ${err.length === 1 ? `${esc(err[0].name)} no pudo despertar` : `${err.length} no pudieron despertar`}`
-    : list.length === 1
-      ? esc(list[0].condText)
-      : `${list.length} dormidos`;
-  return `<div class="sroom sdorm${err.length ? ' sn-need need' : ''}" data-dorm-room role="button" tabindex="0" style="${rectCss(SALA_COL.x + 1, SALA_COL.top, SALA_COL.w - 2, SALA_ROOM_H)}" title="Dormitorio: ${list.length} robot${list.length === 1 ? '' : 's'} dormido${list.length === 1 ? '' : 's'}. Clic: ver las camas"><i class="sdoor" aria-hidden="true"></i><div class="ssign"><span class="sn-head"><span class="sala-face"><b class="sala-book" aria-hidden="true">${icon('sleep')}</b></span><b class="sn-name">Dormitorio</b></span><span class="sn-bots">${faces}</span><small class="sn-state">${state}</small></div></div>`;
+// Un cuarto aparte, encima de la columna de salas (no es una sala), solo si hay dormidos: layout() lo ubica y baja la columna
+// lo que él ocupa (dormSpace). Adentro, sus camas en una fila; si no caben, «+N» abre la ventana con todas.
+// Funciones (no const): layout() las llama antes de que corra este archivo.
+function dormSpace() {
+  return st.dormidos?.length ? 18 : 0; // alto del cuarto con su margen, en unidades del mapa
 }
-// Adentro: cada robot acostado con su manta del color de su robot y un 💤; debajo, qué espera.
-function dormBedsHtml() {
-  return st.dormidos
+function dormBedsFit() {
+  return 4; // camas que caben en la fila
+}
+function renderDormitorio() {
+  const room = $('#room-dorm');
+  if (!room || room.hidden) return;
+  const list = st.dormidos,
+    err = list.filter(d => d.lastError).length;
+  const fit = dormBedsFit(),
+    shown = list.length > fit ? list.slice(0, fit - 1) : list;
+  const more = list.length - shown.length;
+  const html = `<div class="room-h"><span>${icon('sleep')} Dormitorio</span><small>${err ? `${icon('warn')} ${err} no pudo despertar` : `${list.length} dormido${list.length === 1 ? '' : 's'}`}</small></div><div class="dorm-row">${dormBedsHtml(shown)}${more ? `<button type="button" class="bed bed-more" data-dorm-room title="Ver todas las camas">+${more}</button>` : ''}</div>`;
+  if (room._html === html) return;
+  room._html = html;
+  room.innerHTML = html;
+  room.classList.toggle('need', !!err);
+}
+// Cada robot acostado con su manta del color de su robot y un 💤; debajo, qué espera.
+function dormBedsHtml(list = st.dormidos) {
+  return list
     .map(d => {
       const color = COLORS[d.color % COLORS.length];
       return `<button type="button" class="bed" data-dorm="${esc(d.id)}" style="--c:${color}" title="${esc(`${d.name}${d.title ? ` · ${d.title}` : ''} · ${d.condText}${d.lastError ? ` · ⚠ ${d.lastError}` : ''}. Clic: ver su resumen y despertarlo.`)}"><span class="bed-z" aria-hidden="true">${icon('sleep')}</span><span class="bed-body"><i class="bed-pillow">${robotHead(color, lookOf(d.name, null, d))}</i><i class="bed-blanket"></i></span><b class="bed-nm">${esc(d.name)}</b><small class="bed-why${d.lastError ? ' err' : ''}">${esc(d.lastError ? 'no pudo despertar' : d.condText)}</small></button>`;
@@ -203,7 +205,9 @@ function openDormitorio() {
 }
 function onDormidos(list) {
   st.dormidos = list || [];
-  renderSalaChips(); // el cuarto de la columna aparece, cambia o desaparece
+  layout(); // el cuarto aparece o desaparece y la columna de salas sube o baja
+  renderDormitorio();
+  renderSalaChips();
   if (dormModal.el?.dataset.id && !st.dormidos.some(d => d.id === dormModal.el.dataset.id)) closeDormModal();
   if (dormModal.el?.dataset.list) {
     if (!st.dormidos.length) closeDormModal();

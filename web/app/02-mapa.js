@@ -68,7 +68,13 @@ function layout(incoming) {
     }
   }
   const sig =
-    (v ? v + '@' + Math.round((MAP.clientWidth || 0) / 40) : '') + '|' + rows + '|' + specs.map(sp => `${sp.id}:${sp.maxSlot}`).join(',');
+    (v ? v + '@' + Math.round((MAP.clientWidth || 0) / 40) : '') +
+    '|' +
+    rows +
+    '|' +
+    specs.map(sp => `${sp.id}:${sp.maxSlot}`).join(',') +
+    '|d' +
+    dormSpace();
   if (sig === geo.sig) return;
   geo.sig = sig;
   geo.rows = rows;
@@ -101,7 +107,13 @@ function layout(incoming) {
   setRect($('.deco.coffee'), 29.5, 27.5, 1.5, 5.5);
   // Pasillo y columna de salas, de arriba a abajo del mapa.
   setRect($('#corridor'), CORR.x, 3, CORR.w, geo.H - 6);
-  setRect($('.room.r-war'), SALA_COL.x, 3, SALA_COL.w, geo.H - 6);
+  // Dormitorio: un cuarto aparte encima de la columna de salas, solo si hay dormidos; la columna baja lo que él ocupa.
+  const ds = dormSpace(),
+    dorm = $('#room-dorm');
+  dorm.hidden = !ds;
+  if (ds) setRect(dorm, SALA_COL.x, 3, SALA_COL.w, ds - 1.6);
+  renderDormitorio();
+  setRect($('.room.r-war'), SALA_COL.x, 3 + ds, SALA_COL.w, geo.H - 6 - ds);
   placeGrowth(e);
   placeTDeco(e);
   ensureDesks(rows * COLS);
