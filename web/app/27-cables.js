@@ -34,33 +34,45 @@ function drawCables() {
       line.remove();
       cables.lines.delete(key);
     }
+  // Two phases: first every read (offsetLeft forces a layout), then every write. Reading and writing pair by pair made a
+  // layout per cable per frame.
+  const todo = [];
+  let walking = false;
   for (const [key, files] of pairs) {
     const [n1, n2] = key.split('|'),
       a = st.robots.get(n1),
-      b = st.robots.get(n2);
-    let line = cables.lines.get(key);
+      b = st.robots.get(n2),
+      line = cables.lines.get(key);
     if (!cableVisible(a) || !cableVisible(b)) {
-      if (line) line.style.display = 'none';
+      if (line && line.style.display !== 'none') line.style.display = 'none';
       continue;
     }
+    if (a.el.classList.contains('moving') || b.el.classList.contains('moving')) walking = true;
+    todo.push({ key, files, n1, n2, line, p: cableCenter(a), q: cableCenter(b) });
+  }
+  for (const { key, files, n1, n2, p, q, line: found } of todo) {
+    let line = found;
     if (!line) {
       line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
       line.appendChild(document.createElementNS('http://www.w3.org/2000/svg', 'title'));
       cablesSvg.appendChild(line);
       cables.lines.set(key, line);
     }
-    const p = cableCenter(a),
-      q = cableCenter(b);
-    line.style.display = '';
-    line.setAttribute('x1', p.x);
-    line.setAttribute('y1', p.y);
-    line.setAttribute('x2', q.x);
-    line.setAttribute('y2', q.y);
+    if (line.style.display) line.style.display = '';
+    const pos = `${p.x},${p.y},${q.x},${q.y}`;
+    if (line._pos !== pos) {
+      line._pos = pos; // compare before writing: a cable that did not move costs nothing
+      line.setAttribute('x1', p.x);
+      line.setAttribute('y1', p.y);
+      line.setAttribute('x2', q.x);
+      line.setAttribute('y2', q.y);
+    }
     line.dataset.pair = key;
     const tip = `${n1} y ${n2} editaron:\n${[...files].map(shownPath).join('\n')}`;
     if (line.firstChild.textContent !== tip) line.firstChild.textContent = tip;
   }
-  if (pairs.size && !document.hidden) cables.raf = requestAnimationFrame(drawCables); // keep following walking robots
+  // Follow the robots frame by frame only while one of them walks; otherwise the 1 s kick below is enough.
+  if (walking && !document.hidden) cables.raf = requestAnimationFrame(drawCables);
 }
 const cablesKick = () => {
   if (!cables.raf) cables.raf = requestAnimationFrame(drawCables);
