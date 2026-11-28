@@ -2052,6 +2052,74 @@ test('edificio: el resumen de cada piso trae los robots con estado y prioridad, 
   }
 });
 
+test('building: the brief list for the office tabs counts «need you» (input or spawn request) and allows CORS only for local pages', async () => {
+  const net = await import('node:net');
+  const { spawn } = await import('node:child_process');
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'office-lobby-'));
+  const home = path.join(base, 'home');
+  const mk = (name, port, robots) => {
+    const data = path.join(base, `datos-${name}`);
+    fs.mkdirSync(path.join(home, 'oficinas', name), { recursive: true });
+    fs.mkdirSync(data);
+    fs.writeFileSync(path.join(home, 'oficinas', name, 'office.json'), JSON.stringify({ port, session: `office-lobby-${name}`, data }));
+    fs.writeFileSync(path.join(data, 'daemon.lock'), JSON.stringify({ pid: process.pid }));
+    fs.writeFileSync(path.join(data, 'office-state.json'), JSON.stringify({ robots, inbox: [] }));
+  };
+  const robot = (name, state, extra = {}) => ({ name, state, color: 1, label: 'x', ...extra });
+  mk('uno', 4991, [robot('a', 'input'), robot('b', 'working'), robot('c', 'idle', { spawnReq: { id: 'x', items: [] } }), robot('d', 'done')]);
+  mk('dos', 4992, [robot('e', 'idle')]);
+  const port = await new Promise(res => {
+    const s = net.createServer().listen(0, '127.0.0.1', () => {
+      const p = s.address().port;
+      s.close(() => res(p));
+    });
+  });
+  const proc = spawn(
+    process.execPath,
+    [path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'bin', 'office.mjs'), '__lobby-serve', String(port)],
+    { env: { ...process.env, AGENT_OFFICE_HOME: home }, stdio: 'ignore' }
+  );
+  try {
+    const url = `http://127.0.0.1:${port}`;
+    await waitFor(async () => (await fetch(`${url}/api/offices`)).ok, { what: 'the building to start' });
+    const origin = 'http://127.0.0.1:4778';
+    const r = await fetch(`${url}/api/offices?brief=1`, { headers: { Origin: origin } });
+    assert.equal(r.status, 200);
+    assert.equal(r.headers.get('access-control-allow-origin'), origin);
+    const { offices } = await r.json();
+    const uno = offices.find(o => o.name === 'uno');
+    assert.deepEqual(
+      { port: uno.port, running: uno.running, working: uno.working, need: uno.need, url: uno.url },
+      { port: 4991, running: true, working: 1, need: 2, url: 'http://127.0.0.1:4991' },
+      'need = input + spawn request'
+    );
+    assert.equal(offices.find(o => o.name === 'dos').need, 0);
+    assert.equal(uno.robotList, undefined, 'the brief carries no robot details');
+    assert.equal((await fetch(`${url}/api/offices?brief=1`, { headers: { Origin: 'http://localhost:5173' } })).status, 200);
+    assert.equal((await fetch(`${url}/api/offices?brief=1`, { headers: { Origin: 'https://evil.example' } })).status, 403, 'foreign site');
+    assert.equal((await fetch(`${url}/api/offices`, { headers: { Origin: origin } })).status, 403, 'the full list is not readable cross-origin');
+    assert.equal((await fetch(`${url}/api/offices`)).status, 200, 'the building page itself still reads it');
+    const page = await (await fetch(`${url}/`)).text();
+    assert.ok(page.includes('?desde=edificio') && page.includes('data-enter'), 'the door builds the link with ?desde=edificio');
+  } finally {
+    proc.kill();
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test('office page: tabs bar, bundle logic and the lobby port reach the browser', async () => {
+  const o = await startOffice({ env: { OFFICE_LOBBY_PORT: '4701' } });
+  try {
+    const html = await (await fetch(`${o.url}/`)).text();
+    assert.ok(html.includes('id="otabs"') && html.includes("classList.add('desde')"));
+    const js = await (await fetch(`${o.url}/app.js`)).text();
+    assert.ok(js.includes('function needRises') && js.includes('/api/offices?brief=1'));
+    assert.equal((await o.snapshot()).config.lobbyPort, 4701);
+  } finally {
+    await o.stop();
+  }
+});
+
 test('per-robot tools: Artifact is disabled by default and kept only for robots with tools: ["artifact"]', async () => {
   const o = await startOffice({ maxRobots: 4 });
   try {

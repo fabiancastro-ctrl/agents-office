@@ -122,7 +122,7 @@ function botFaces(bots) {
 function needing(bots) {
   return bots
     .map(a => a.data)
-    .filter(d => d.state === 'input' || d.spawnReq || d.consoleLost)
+    .filter(needsYou)
     .sort((x, y) => (Date.parse(x.inputAt || '') || 0) - (Date.parse(y.inputAt || '') || 0));
 }
 function needAlert(needers) {

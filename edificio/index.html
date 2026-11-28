@@ -397,7 +397,19 @@ dialog p{margin:0 0 14px;color:var(--muted);font-size:13px}
 .floor[data-theme=dojo].on .win:not(.r){background:radial-gradient(ellipse at 50% 50%,rgba(255,211,107,.35),transparent 65%),repeating-linear-gradient(90deg,transparent 0 9px,#3a2a22 9px 10px),repeating-linear-gradient(0deg,transparent 0 7px,#3a2a22 7px 8px),#efe4c8}
 .floor[data-theme=arcade] .win{border-color:#ff3fa4}
 .floor[data-theme=arcade].on .win:not(.r){background:radial-gradient(ellipse at 50% -10%,rgba(255,63,164,.6),transparent 60%),repeating-linear-gradient(0deg,rgba(56,232,255,.25) 0 1px,transparent 1px 6px),#140a2a;box-shadow:0 0 8px rgba(255,63,164,.5)}
+/* Entering an office (one tab for the building and the offices): the little door opens and the building zooms and fades; the
+   office loads in this same tab with ?desde=edificio. Arriving from an office (?desde=<name>) the building fades in. */
+.enter{position:relative;display:inline-flex;align-items:center;justify-content:center;width:46px;height:30px;margin-top:4px;border:2px solid #4a5870;border-bottom:0;border-radius:4px 4px 0 0;background:linear-gradient(rgba(124,182,240,.25),rgba(124,182,240,.08));overflow:hidden;font-size:10px;font-family:var(--mono);color:var(--amber);text-decoration:none;cursor:pointer}
+.enter i{position:absolute;top:0;bottom:0;width:50%;background:#2b3648;border-right:1px solid #4a5870;transition:transform .25s ease}
+.enter i:first-child{left:0}.enter i:last-child{right:0;border:0}
+.enter:hover i:first-child,.enter.opening i:first-child{transform:translateX(-90%)}
+.enter:hover i:last-child,.enter.opening i:last-child{transform:translateX(90%)}
+.enter span{position:relative;z-index:0}
+html.desde body{animation:lobby-in .5s ease-out}
+@keyframes lobby-in{from{opacity:0;transform:scale(1.12)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){html.desde body{animation:none}.enter i{transition:none}}
 </style>
+<script>if (/[?&]desde=/.test(location.search)) document.documentElement.classList.add('desde')</script>
 </head>
 <body>
 <!-- Icon subset (same 16 px set as web/index.html), used by icon() in the script below. -->
@@ -570,7 +582,7 @@ function miniStrip(o) {
 function floorInner(o, idx) {
   const orph = !o.running && o.orphans > 0;
   const st = o.running ? '<span class="st on">corriendo</span>' : orph ? `<span class="st orp">${o.orphans} sin supervisión</span>` : '<span class="st">detenida</span>';
-  return `<div class="plq"><span class="no">PISO ${idx + 1} · :${o.port}</span><b>${esc(o.title)}</b>${st}${o.running && o.need ? `<span class="needb">${icon('hand')} ${o.need} te necesita${o.need === 1 ? '' : 'n'}</span>` : ''}${miniStrip(o)}</div>
+  return `<div class="plq"><span class="no">PISO ${idx + 1} · :${o.port}</span><b>${esc(o.title)}</b>${st}${o.running && o.need ? `<span class="needb">${icon('hand')} ${o.need} te necesita${o.need === 1 ? '' : 'n'}</span>` : ''}${miniStrip(o)}${o.running ? `<a class="enter" data-enter href="${esc(enterUrl(o))}" title="Entrar a ${esc(o.title)}" aria-label="Entrar a ${esc(o.title)}"><i></i><i></i></a>` : ''}</div>
     <div class="wins">${windows(o)}</div>`;
 }
 function render() {
@@ -785,9 +797,32 @@ function renderPanel() {
     ${orph ? `<div class="warn"><b>${icon('warn')} ${o.orphans} robot${o.orphans === 1 ? '' : 's'} sin supervisión.</b> La oficina está detenida pero ${o.orphans === 1 ? 'sigue vivo' : 'siguen vivos'} en tmux${o.orphansBusy ? `, ${o.orphansBusy} trabajando y gastando cuota sin que lo veas` : ''}.</div>` : ''}
     ${errs[o.name] ? `<div class="err">${esc(errs[o.name])}</div>` : ''}
     <div class="acts">${o.running
-      ? `<a class="btn primary" href="${esc(o.url)}" target="_blank" rel="noopener">Abrir oficina</a><button class="btn" data-act="stop" title="Apaga la oficina; sus robots siguen en tmux y se reconectan al iniciarla">Detener</button><button class="btn danger" data-act="stop" data-despedir="1" title="Da de baja a todos sus robots (sus documentos pasan a la bandeja) y apaga la oficina">Cerrar y despedir</button>`
+      ? `<a class="btn primary" data-enter href="${esc(enterUrl(o))}">Abrir oficina</a><button class="btn" data-act="stop" title="Apaga la oficina; sus robots siguen en tmux y se reconectan al iniciarla">Detener</button><button class="btn danger" data-act="stop" data-despedir="1" title="Da de baja a todos sus robots (sus documentos pasan a la bandeja) y apaga la oficina">Cerrar y despedir</button>`
       : `<button class="btn primary" data-act="start">${orph ? 'Iniciar y reconectar' : 'Iniciar'}</button>${orph ? '<button class="btn danger" data-act="stop" data-despedir="1">Despedir robots</button>' : ''}`}</div>
     <div class="zone"><small>Despide a sus robots y manda la oficina a la Papelera.</small><button class="btn danger" data-del>Eliminar oficina</button></div>`;
+}
+// Same tab: one office (or the building) loaded at a time. The URL carries ?desde=edificio so the office fades in.
+const enterUrl = o => `${o.url.replace(/\/+$/, '')}/?desde=edificio`;
+document.addEventListener('click', e => {
+  const a = e.target.closest('[data-enter]');
+  if (!a) return;
+  if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button) return; // new tab: the browser handles it
+  e.preventDefault();
+  e.stopPropagation();
+  const go = () => { location.href = a.href; };
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return go();
+  a.classList.add('opening');
+  const r = a.getBoundingClientRect();
+  document.body.style.transformOrigin = `${r.left + r.width / 2 + scrollX}px ${r.top + r.height / 2 + scrollY}px`;
+  if ($('fp').open) $('fp').close();
+  document.body.animate([{opacity: 1, transform: 'scale(1)'}, {opacity: 0, transform: 'scale(2.4)'}],
+    {duration: 450, delay: 120, easing: 'ease-in', fill: 'forwards'}).finished.then(go, go);
+}, true);
+// Back button after entering: the page comes from the cache faded out; undo the exit.
+addEventListener('pageshow', e => { if (e.persisted) document.body.getAnimations().forEach(x => x.cancel()); });
+if (/[?&]desde=/.test(location.search)) {
+  const p = new URLSearchParams(location.search); p.delete('desde');
+  history.replaceState(null, '', location.pathname + (p.size ? '?' + p : '') + location.hash);
 }
 $('floors').addEventListener('click', e => {
   const f = e.target.closest('[data-floor]'); if (!f || busy) return;

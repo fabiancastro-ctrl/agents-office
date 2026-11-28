@@ -23,6 +23,15 @@ function tone(notes, type = 'sine', vol = 0.09) {
     /* sin audio */
   }
 }
+const NEED_CHIME = () =>
+  tone(
+    [
+      [1318, 0, 0.5],
+      [1760, 0.12, 0.6]
+    ],
+    'sine',
+    0.06
+  );
 const SFX = {
   deliver: () =>
     tone(
@@ -34,16 +43,9 @@ const SFX = {
       0.07
     ), // «pop» al llegar un documento a tu bandeja
   need: () => {
-    if (!notif.on)
-      tone(
-        [
-          [1318, 0, 0.5],
-          [1760, 0.12, 0.6]
-        ],
-        'sine',
-        0.06
-      );
+    if (!notif.on) NEED_CHIME();
   }, // campanita (si «Avisos» ya suena, no repite)
+  needOther: () => NEED_CHIME(), // the same bell when another office starts needing you (the system beep is only for this one)
   done: () =>
     tone(
       [

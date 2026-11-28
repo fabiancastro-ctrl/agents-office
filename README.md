@@ -64,6 +64,10 @@ office open finance                                                   # la abre 
 - **El cielo** cambia con la hora (día, atardecer, noche con luna y faroles encendidos).
 - **Clic en un piso** abre su panel: números, carpeta, sesión tmux y datos, y los botones Abrir oficina, Detener, Cerrar y despedir, Iniciar (y reconectar), Despedir robots y Eliminar oficina.
 
+- **Una sola pestaña**: en cada piso encendido hay una puertita (y el panel tiene **Abrir oficina**). Al hacer clic se abre, el edificio hace zoom y se desvanece (menos de 0,6 s) y la oficina carga en la misma pestaña, con `?desde=edificio` para que entre con un fundido. Con «reducir movimiento» del sistema no hay animación. Una oficina cerrada se comporta como siempre (Iniciar). Clic con Cmd/Ctrl abre en otra pestaña.
+
+**Pestañas dentro de la oficina.** La cabecera de cada oficina muestra `🏢 Edificio · nr · legacy…`: la actual marcada, las demás con sus contadores (`●N` trabajando, `?N` te necesitan, en ámbar) y una detenida en gris, sin dejar entrar. Un clic hace un fundido corto hacia esa oficina (o el edificio) con `?desde=<la actual>`. En vista compacta o con la ventana angosta (900 px) se pliegan en el menú «Oficinas ▾». Los datos salen del edificio (`GET /api/offices?brief=1`, puerto `AGENT_OFFICE_LOBBY_PORT` o 4700, solo legible desde páginas locales) cada 10 s y se pausan con la pestaña oculta; si el edificio no está encendido, «Edificio» sale en gris. Cuando en otra oficina sube «te necesitan», su pestaña late en ámbar una vez y suena la misma campanita de la oficina (si los sonidos están encendidos), y el título del navegador suma esos avisos: `(2) nr · Oficina de Agentes`. «Te necesitan» cuenta robots esperando respuesta o pidiendo lanzar robots; una consola caída solo la ve la propia oficina.
+
 El edificio lee los archivos de cada oficina y mira tmux: no gasta cuota. Solo acepta acciones desde su propia página.
 
 ## Eliminar oficinas

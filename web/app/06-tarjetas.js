@@ -110,6 +110,8 @@ setInterval(scheduleCards, 30000); // «sin actividad» cambia con el reloj, no 
 st.inboxTemp = prefGet('inboxTemp', '0') === '1';
 st.inboxGroup = prefGet('inboxGroup', 'robot');
 const notif = { on: prefGet('notify', '0') === '1', known: null, ctx: null, base: document.title };
+// Tabs of the other offices (web/app/35-oficinas.js): list from the building, pending rings, how many need you out there.
+const tabs = { list: null, ok: false, prev: null, pinging: new Set(), otherNeed: 0, menuOpen: false, html: '' };
 const alertOf = d =>
   d.consoleLost
     ? 'lost'
@@ -130,7 +132,8 @@ const ALERT_TXT = {
   stuck: 'lleva un buen rato sin actividad'
 };
 function updateTitle(n) {
-  document.title = (n ? `(${n}) ` : '') + notif.base;
+  const all = n + tabs.otherNeed; // plus what needs you in the other offices
+  document.title = (all ? `(${all}) ` : '') + notif.base;
   drawFavicon(n);
 }
 // Ícono de la pestaña: la inicial de la oficina y, si alguien te necesita, un círculo rojo con cuántos.

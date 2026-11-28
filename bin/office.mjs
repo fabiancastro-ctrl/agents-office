@@ -168,7 +168,9 @@ function summary(o) {
     url: `http://127.0.0.1:${o.port}`,
     robots: robots.length,
     working: count(['working', 'walking', 'delegating']),
-    need: count(['input']),
+    // Same rule as the office page (needing in web/app/14-salas.js): waiting for an answer or asking to launch robots.
+    // consoleLost lives only in the daemon's memory, so the building cannot see it.
+    need: robots.filter(r => r.state === 'input' || r.spawnReq).length,
     done: count(['done']),
     // Igual que la bandeja de la oficina: los archivos de carpetas temporales no cuentan como nuevos.
     inbox: (state.inbox || []).filter(i => i.status !== 'visto' && !isTempDoc(i.path)).length,
@@ -179,6 +181,20 @@ function summary(o) {
     repotAt: (readJson(path.join(o.data, 'estadisticas.json')) || {}).repotAt || null
   };
 }
+
+// What the tabs inside each office need (web/app/35-oficinas.js): name, port and the two counters, nothing else.
+const brief = s => ({
+  name: s.name,
+  title: s.title,
+  port: s.port,
+  url: s.url,
+  running: s.running,
+  working: s.working,
+  need: s.need,
+  mapTheme: s.mapTheme
+});
+// Origins allowed to read the brief: pages of the offices themselves (any local port).
+const LOCAL_ORIGIN = /^http:\/\/(127\.0\.0\.1|localhost):\d+$/;
 
 /* ---------- comandos ---------- */
 async function create(name, opts) {
@@ -233,7 +249,13 @@ async function start(o) {
   if (lock) return console.log(`${o.name}: ya está corriendo (pid ${lock.pid}) · http://127.0.0.1:${lock.port}`);
   if (await portBusy(o.port)) return console.log(`${o.name}: el puerto ${o.port} está ocupado por otro programa; no la arranco.`);
   fs.mkdirSync(o.data, { recursive: true });
-  const env = { ...process.env, OFFICE_DATA: o.data, OFFICE_PORT: String(o.port), OFFICE_SESSION: o.session };
+  const env = {
+    ...process.env,
+    OFFICE_DATA: o.data,
+    OFFICE_PORT: String(o.port),
+    OFFICE_SESSION: o.session,
+    OFFICE_LOBBY_PORT: String(LOBBY_PORT) // the tabs inside the office find the building here
+  };
   // La carpeta de trabajo sale de config.json; una OFFICE_WORKSPACE heredada de tu terminal la pisaría.
   delete env.OFFICE_WORKSPACE;
   // Si arrancas el edificio desde una sesión de Claude Code, que sus variables no lleguen a los robots.
@@ -413,8 +435,15 @@ function lobbyServe(port) {
       // Solo local, como cada oficina: a 127.0.0.1/localhost en su puerto y sin peticiones desde otra página.
       const hosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`]);
       const origin = req.headers.origin;
-      if (!hosts.has(String(req.headers.host || '')) || (origin && !hosts.has(origin.replace(/^https?:\/\//, ''))))
+      // Only the brief list (GET /api/offices?brief=1) can be read from the office pages, which live on other ports.
+      const briefRead = req.method === 'GET' && url.pathname === '/api/offices' && url.searchParams.get('brief') === '1';
+      const crossOk = briefRead && LOCAL_ORIGIN.test(String(origin || ''));
+      if (!hosts.has(String(req.headers.host || '')) || (origin && !crossOk && !hosts.has(origin.replace(/^https?:\/\//, ''))))
         return send(res, 403, { error: 'Solo local: petición rechazada.' });
+      if (crossOk) {
+        res.setHeader('Access-Control-Allow-Origin', origin);
+        res.setHeader('Vary', 'Origin');
+      }
       try {
         if (req.method === 'POST' && url.pathname === '/api/offices') {
           if (!sameOrigin(req)) return send(res, 403, { error: 'Origen no permitido' });
@@ -437,7 +466,8 @@ function lobbyServe(port) {
         if (req.method === 'GET' && url.pathname === '/') return send(res, 200, fs.readFileSync(page, 'utf8'), 'text/html; charset=utf-8');
         if (req.method === 'GET' && url.pathname === '/robot-art.js')
           return send(res, 200, fs.readFileSync(path.join(ROOT, 'web', 'robot-art.js'), 'utf8'), 'text/javascript; charset=utf-8');
-        if (req.method === 'GET' && url.pathname === '/api/offices') return send(res, 200, { offices: all().map(summary) });
+        if (req.method === 'GET' && url.pathname === '/api/offices')
+          return send(res, 200, { offices: all().map(summary).map(s => (briefRead ? brief(s) : s)) });
         const del = url.pathname.match(/^\/api\/offices\/([a-z0-9-]+)\/delete$/);
         if (req.method === 'POST' && del) {
           if (!sameOrigin(req)) return send(res, 403, { error: 'Origen no permitido' });

@@ -389,6 +389,7 @@ function configView() {
     approval: APPROVAL,
     name: officeName,
     session: SESSION,
+    lobbyPort: Number(process.env.OFFICE_LOBBY_PORT) || 4700, // where the building is (the tabs inside the office)
     accounts: accounts().map(a => ({
       id: a.id,
       nombre: a.nombre,

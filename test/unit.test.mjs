@@ -583,6 +583,32 @@ test('notebook: [[id]] links are validated on approval, listed in INDICE.md and 
   );
 });
 
+test('tabs of the other offices: who needs you and when the bell rings (web/app/35-oficinas.js)', async () => {
+  const vm = await import('node:vm');
+  const src = fs.readFileSync(new URL('../web/app/35-oficinas.js', import.meta.url), 'utf8');
+  const code = src.slice(src.indexOf('// otabs-pure:start'), src.indexOf('// otabs-pure:end'));
+  const ctx = vm.createContext({});
+  vm.runInContext(`${code}\nthis.needsYou = needsYou; this.needRises = needRises; this.needMap = needMap;`, ctx);
+  const { needsYou, needRises, needMap } = ctx;
+  assert.equal(needsYou({ state: 'input' }), true);
+  assert.equal(needsYou({ state: 'idle', spawnReq: { id: 'x' } }), true);
+  assert.equal(needsYou({ state: 'working', consoleLost: true }), true);
+  assert.equal(needsYou({ state: 'working' }), false);
+  assert.equal(needsYou({ state: 'done' }), false);
+  const offs = (a, b) => [
+    { name: 'nr', running: true, need: a },
+    { name: 'legacy', running: true, need: b }
+  ];
+  assert.deepEqual([...needRises(null, offs(3, 1))], [], 'the first reading never rings');
+  const prev = needMap(offs(0, 1));
+  assert.deepEqual([...needRises(prev, offs(1, 1))], ['nr'], '0 to 1 rings');
+  assert.deepEqual([...needRises(prev, offs(0, 2))], ['legacy'], 'it also rings when it goes up');
+  assert.deepEqual([...needRises(prev, offs(0, 1))], [], 'same numbers: no ring on each poll');
+  assert.deepEqual([...needRises(needMap(offs(2, 1)), offs(1, 0))], [], 'going down does not ring');
+  assert.deepEqual([...needRises(prev, [{ name: 'nr', running: false, need: 5 }])], [], 'a stopped office does not ring');
+  assert.equal(needMap([{ name: 'x', running: false, need: 4 }]).get('x'), 0);
+});
+
 test('«!comando» sugerido por un robot: detección de recuadros en web/app/12-panel.js', async () => {
   const vm = await import('node:vm');
   const src = fs.readFileSync(new URL('../web/app/12-panel.js', import.meta.url), 'utf8');

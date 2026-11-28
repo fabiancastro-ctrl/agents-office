@@ -9,6 +9,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;700&family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap">
 <link rel="stylesheet" href="/style.css">
 <link rel="icon" id="favicon" href="data:,">
+<script>if (/[?&]desde=/.test(location.search)) document.documentElement.classList.add('desde')</script>
 </head>
 <body>
 <!-- Icon sprite: 16 px grid, uniform stroke, currentColor. Use it with icon('name') from web/app/01-base.js. -->
@@ -60,6 +61,7 @@
 <symbol id="i-menu" viewBox="0 0 16 16"><path d="M2 4h12 M2 8h12 M2 12h12"/></symbol>
 </defs></svg>
 <header class="top">
+  <nav class="otabs" id="otabs" aria-label="Edificio y oficinas"></nav>
   <div class="top-l"><div class="brand">Oficina de Agentes</div><button class="office-name" id="office-name" type="button" title="Nombre de esta oficina, para distinguirla de otras en el navegador. Clic para cambiarlo.">ponle nombre</button><span class="tag" id="conn">conectando…</span></div>
   <div class="top-c">
     <button class="btn primary" id="btn-new">Nuevo encargo</button>

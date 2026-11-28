@@ -2366,3 +2366,27 @@ html.calm .map.party *,html.calm .party-fx *{animation-play-state:paused!importa
    nombres, subagentes y sombras que sobresalen de la caja del robot. Los cuartos del mapa quedan sin contain (su ::before/::after
    y los robots en tránsito dependen de su apilamiento). */
 .robot,.rc{contain:layout style}
+
+/* Tabs of the building and the other offices (web/app/35-oficinas.js). Amber = needs you, teal = working, grey only for
+   a stopped or unreachable one. Wide screens show the tabs; compact view and narrow screens fold them into «Oficinas ▾». */
+.otabs{flex:0 0 100%;order:-1;display:flex;align-items:center;gap:6px;min-width:0;position:relative;margin-bottom:-2px}
+.otabs-in{display:flex;flex-wrap:wrap;gap:4px 6px;min-width:0}
+.otab{display:inline-flex;align-items:center;gap:6px;padding:2px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--text,inherit);font-size:var(--fs-2);line-height:1.5;text-decoration:none;white-space:nowrap;cursor:pointer}
+a.otab:hover{border-color:var(--amber)}
+.otab.cur{border-color:var(--teal);background:color-mix(in srgb,var(--teal) 14%,var(--panel));cursor:default;font-weight:600}
+.otab.down{color:var(--muted);opacity:.6;cursor:not-allowed}
+.otc{font-family:var(--mono);font-size:.85em}
+.otc.w{color:var(--st-work)}
+.otc.n{color:#2a1d05;background:var(--st-need);border-radius:8px;padding:0 5px}
+.otab.ping{animation:otab-ping 1.2s ease-out 1}
+@keyframes otab-ping{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--st-need) 80%,transparent);border-color:var(--st-need)}70%{box-shadow:0 0 0 9px color-mix(in srgb,var(--st-need) 0%,transparent);border-color:var(--st-need)}100%{box-shadow:0 0 0 0 transparent}}
+.otabs-menu{display:none;position:relative}
+.otabs-pop{position:absolute;top:calc(100% + 6px);left:0;z-index:60;display:grid;gap:4px;padding:6px;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 28px rgba(0,0,0,.45)}
+.otabs-pop[hidden]{display:none}
+body.compact .otabs-in{display:none}
+body.compact .otabs-menu{display:block}
+@media (max-width:900px){.otabs-in{display:none}.otabs-menu{display:block}}
+/* Soft entrance when arriving from the building or another office (html.desde, set in <head> from ?desde=). */
+html.desde body{animation:desde-in .45s ease-out}
+@keyframes desde-in{from{opacity:0;transform:scale(.94);transform-origin:50% 0}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){html.desde body{animation:none}.otab.ping{animation:none;border-color:var(--st-need)}}
