@@ -553,12 +553,14 @@ code{font-family:var(--mono);font-size:11.5px;background:var(--panel-2);padding:
 /* Reviews con críticos: cartel rojo en el robot y luz giratoria en tu escritorio */
 .robot.crit .sign{background:#e0414f;color:#fff;border-color:#7a1720;animation:wave 1s ease-in-out infinite;box-shadow:0 0 10px rgba(224,65,79,.7)}
 .robot.crit .shadow{box-shadow:0 0 14px 4px rgba(224,65,79,.45)}
-.alarm{position:absolute;left:88.1%;top:77%;width:2.2%;aspect-ratio:1;z-index:3;cursor:pointer;border-radius:50% 50% 3px 3px;background:radial-gradient(circle at 50% 40%,#ffb3b9,#e0414f 45%,#7a1720 80%);border:2px solid #4a1015;box-shadow:0 0 14px 5px rgba(224,65,79,.65);animation:alarmglow 1s ease-in-out infinite}
+.alarm{position:absolute;left:88.1%;top:77%;width:2.2%;aspect-ratio:1;z-index:3;cursor:pointer;border-radius:50% 50% 3px 3px;background:radial-gradient(circle at 50% 40%,#ffb3b9,#e0414f 45%,#7a1720 80%);border:2px solid #4a1015;box-shadow:0 0 14px 5px rgba(224,65,79,.65)}
+/* Pulses animate the opacity of a pseudo-element that carries the peak shadow (opacity is composited; box-shadow repaints). */
+.alarm::after{content:"";position:absolute;inset:-2px;border-radius:inherit;pointer-events:none;box-shadow:0 0 22px 9px rgba(224,65,79,.9);opacity:0;animation:pulseop 1s ease-in-out infinite}
+@keyframes pulseop{50%{opacity:1}}
 .alarm[hidden]{display:none}
 .alarm i{position:absolute;left:50%;top:45%;width:260%;aspect-ratio:1;transform:translate(-50%,-50%);border-radius:50%;pointer-events:none;background:conic-gradient(from 0deg,rgba(255,90,100,.55),transparent 18%,transparent 50%,rgba(255,90,100,.55) 50%,transparent 68%);animation:alarmspin 1.4s linear infinite;mix-blend-mode:screen}
-.alarm.flash{animation:alarmglow .25s ease-in-out 8}
+.alarm.flash::after{animation-duration:.25s;animation-iteration-count:8}
 .r-coord.alert{box-shadow:inset 0 0 40px rgba(224,65,79,.35);animation:coordalert 2s ease-in-out infinite}
-@keyframes alarmglow{50%{box-shadow:0 0 22px 9px rgba(224,65,79,.9);filter:brightness(1.3)}}
 @keyframes alarmspin{to{transform:translate(-50%,-50%) rotate(360deg)}}
 @keyframes coordalert{50%{box-shadow:inset 0 0 60px rgba(224,65,79,.55)}}
 .tagx.crit{background:#e0414f;color:#fff}
@@ -570,7 +572,7 @@ code{font-family:var(--mono);font-size:11.5px;background:var(--panel-2);padding:
   60%{opacity:1}
   100%{transform:translate(calc(-50% + var(--dx)),calc(-50% + var(--dy) + 40px)) rotate(var(--r));opacity:0}
 }
-@media (prefers-reduced-motion: reduce){.alarm,.alarm i,.r-coord.alert,.robot.crit .sign{animation:none}}
+@media (prefers-reduced-motion: reduce){.alarm,.alarm::after,.alarm i,.r-coord.alert,.robot.crit .sign{animation:none}}
 
 /* ---------- métricas ---------- */
 .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:8px;padding-bottom:12px}
@@ -916,15 +918,14 @@ kbd{font-family:var(--mono);font-size:11px;background:#1d2533;border:1px solid v
 @keyframes sweat{0%,30%{transform:translateY(0);opacity:1}100%{transform:translateY(4px);opacity:0}}
 /* urgencia: anillo a los pies que cambia de color con la espera (ámbar, naranja desde 5 min, rojo desde 15) */
 .robot.urg-1{--uc:#f3b74f} .robot.urg-2{--uc:#f08a4b} .robot.urg-3{--uc:#ef5a6a}
-.robot[class*=urg-] .shadow{width:56px;height:16px;margin-left:-28px;bottom:-7px;background:radial-gradient(closest-side,color-mix(in srgb,var(--uc) 45%,transparent),transparent);box-shadow:0 0 0 2px var(--uc);animation:urgpulse 1.6s ease-in-out infinite}
-.robot.urg-3 .shadow{animation-duration:.9s}
-@keyframes urgpulse{50%{box-shadow:0 0 0 2px var(--uc),0 0 14px 4px color-mix(in srgb,var(--uc) 55%,transparent)}}
+.robot[class*=urg-] .shadow{width:56px;height:16px;margin-left:-28px;bottom:-7px;background:radial-gradient(closest-side,color-mix(in srgb,var(--uc) 45%,transparent),transparent);box-shadow:0 0 0 2px var(--uc)}
+.robot[class*=urg-] .shadow::after{content:"";position:absolute;inset:0;border-radius:50%;box-shadow:0 0 14px 4px color-mix(in srgb,var(--uc) 55%,transparent);opacity:0;animation:pulseop 1.6s ease-in-out infinite}
+.robot.urg-3 .shadow::after{animation-duration:.9s}
 .rc.urg-1{--uc:#f3b74f} .rc.urg-2{--uc:#f08a4b} .rc.urg-3{--uc:#ef5a6a}
 .rc[class*=urg-]{border-color:var(--uc);box-shadow:0 0 0 1px color-mix(in srgb,var(--uc) 50%,transparent)}
 .rc[class*=urg-] .pill.p-input{background:var(--uc);color:#2a0d10}
-.rc.urg-3{animation:rcurg 1.8s ease-in-out infinite}
-@keyframes rcurg{50%{box-shadow:0 0 0 1px var(--uc),0 0 16px color-mix(in srgb,var(--uc) 45%,transparent)}}
-@media (prefers-reduced-motion:reduce){.robot[class*=urg-] .shadow,.rc.urg-3,.robot.stuck .f-sweat{animation:none}}
+.rc.urg-3::after,.mm-c.urg-3::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;box-shadow:0 0 0 1px var(--uc),0 0 16px color-mix(in srgb,var(--uc) 45%,transparent);opacity:0;animation:pulseop 1.8s ease-in-out infinite}
+@media (prefers-reduced-motion:reduce){.robot[class*=urg-] .shadow::after,.rc.urg-3::after,.mm-c.urg-3::after,.robot.stuck .f-sweat{animation:none}}
 /* vista compacta: sin mapa, tarjetas en columnas por estado */
 body.compact .map-wrap{display:none}
 body.compact .office{grid-template-columns:minmax(0,1fr)}
@@ -997,7 +998,7 @@ button.mm-c:hover,.mm-c.sel{border-color:var(--amber)}
 .mm-free i{font-style:normal;font-size:10px;color:var(--muted)}
 .mm-working,.mm-walking{--sc:var(--teal)} .mm-delegating{--sc:var(--violet)} .mm-done{--sc:var(--amber)} .mm-idle{--sc:var(--muted)}
 .mm-input{--sc:var(--st-need);background:color-mix(in srgb,var(--st-need) 14%,var(--panel-2))}
-.mm-c.urg-2{--sc:#f08a4b} .mm-c.urg-3{--sc:#ef5a6a;animation:rcurg 1.8s ease-in-out infinite;--uc:#ef5a6a}
+.mm-c.urg-2{--sc:#f08a4b} .mm-c.urg-3{--sc:#ef5a6a;--uc:#ef5a6a;position:relative}
 html[data-theme=light] .btn.danger{border-color:#e3a3ab;color:#a32234}
 html[data-theme=light] .sec-need h4{color:#8a5a0b}
 html[data-theme=light] .rt-err{color:#a32234}
@@ -1957,7 +1958,7 @@ a.btn{text-decoration:none;display:inline-flex;align-items:center}
 .season{position:absolute;pointer-events:none}
 .s-lights{left:0;right:0;top:0;height:16px;z-index:40;display:flex;justify-content:space-between;padding:0 1%;background:linear-gradient(transparent 3px,rgba(30,40,30,.9) 3px 4px,transparent 4px)}
 .s-lights i{width:6px;height:9px;margin-top:4px;border-radius:50% 50% 45% 45%;background:hsl(calc(var(--i) * 67) 85% 62%);box-shadow:0 0 6px hsl(calc(var(--i) * 67) 90% 60%);animation:slight 1.6s ease-in-out infinite;animation-delay:calc(var(--i) * -0.23s)}
-@keyframes slight{50%{opacity:.35;box-shadow:none}}
+@keyframes slight{50%{opacity:.35}}
 .s-tree{left:2.5%;bottom:6%;width:34px;height:52px;z-index:5;display:flex;flex-direction:column;align-items:center}
 .s-tree b{color:#ffd54a;font-size:12px;line-height:1;text-shadow:0 0 6px #ffd54a}
 .s-tree i{display:block;width:0;height:0;border-left:var(--w,11px) solid transparent;border-right:var(--w,11px) solid transparent;border-bottom:13px solid #2f8f5b;margin-top:-4px}
@@ -1978,9 +1979,9 @@ a.btn{text-decoration:none;display:inline-flex;align-items:center}
 .sala-face svg{width:19px;height:19px;overflow:visible}
 .sala-face .sala-book{font-size:13px;line-height:1}
 .sala-face.big{width:28px;height:28px;box-shadow:none;margin-right:2px} .sala-face.big svg{width:26px;height:26px} .sala-face.big .sala-book{font-size:17px}
-.sroom.need .sala-face{animation:sfneed 1.8s ease-in-out infinite}
-@keyframes sfneed{50%{box-shadow:0 0 0 2px var(--st),0 0 0 5px color-mix(in srgb,var(--amber) 35%,transparent)}}
-@media (prefers-reduced-motion:reduce){.sroom.need .sala-face{animation:none}}
+.sroom.need .sala-face{position:relative}
+.sroom.need .sala-face::after{content:"";position:absolute;inset:0;border-radius:50%;pointer-events:none;box-shadow:0 0 0 2px var(--st),0 0 0 5px color-mix(in srgb,var(--amber) 35%,transparent);opacity:0;animation:pulseop 1.8s ease-in-out infinite}
+@media (prefers-reduced-motion:reduce){.sroom.need .sala-face::after{animation:none}}
 
 /* Tablero de la sala, compacto: el porqué en 1 línea (clic lo abre), reparto y gasto en una fila de chips (el detalle al
    pasar el mouse), el contexto siempre con espacio y las notas en una franja que se desplaza: nada queda tapado. */
@@ -2033,9 +2034,9 @@ a.btn{text-decoration:none;display:inline-flex;align-items:center}
 /* En una sala, si un robot de afuera te necesita: la sala brilla en rojo y la cabecera dice quién. */
 .r-sala.in-sala.outside-need{animation:outneed 1.6s ease-in-out infinite}
 @keyframes outneed{0%,100%{box-shadow:inset 0 0 0 3px rgba(239,90,100,.7),inset 0 0 24px rgba(239,90,100,.15),0 0 0 0 rgba(239,90,100,0)}50%{box-shadow:inset 0 0 0 5px rgba(239,90,100,1),inset 0 0 46px rgba(239,90,100,.35),0 0 26px 6px rgba(239,90,100,.5)}}
-.room-h .out-need{background:#c93f50;border-color:#ef7f8a;color:#fff;font-family:var(--body);font-weight:600;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;animation:outbtn 1.6s ease-in-out infinite}
-@keyframes outbtn{50%{background:#e2566a}}
-@media (prefers-reduced-motion:reduce){.r-sala.in-sala.outside-need{animation:none;box-shadow:inset 0 0 0 3px rgba(239,90,100,.9)}.room-h .out-need{animation:none}}
+.room-h .out-need{background:#c93f50;border-color:#ef7f8a;color:#fff;font-family:var(--body);font-weight:600;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;position:relative;isolation:isolate}
+.room-h .out-need::before{content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;background:#e2566a;opacity:0;animation:pulseop 1.6s ease-in-out infinite}
+@media (prefers-reduced-motion:reduce){.r-sala.in-sala.outside-need{animation:none;box-shadow:inset 0 0 0 3px rgba(239,90,100,.9)}.room-h .out-need::before{animation:none}}
 
 /* Globo que no cabe en la sala sin tapar la cabecera: se esconde; al pasar el mouse por su robot se ve igual. */
 .bubble.crowded{visibility:hidden}
@@ -2360,3 +2361,8 @@ html:is(.calm,.light) .p-waves path{animation:none;opacity:.7}
 html:is(.calm,.light) .p-think circle{animation:none;opacity:.85}
 html:is(.calm,.light) .robot .led{animation:none;opacity:1}
 html.calm .map.party *,html.calm .party-fx *{animation-play-state:paused!important}
+
+/* Contención: un cambio dentro de un robot o una tarjeta no reacomoda el resto. Solo layout+style: paint recortaría los globos,
+   nombres, subagentes y sombras que sobresalen de la caja del robot. Los cuartos del mapa quedan sin contain (su ::before/::after
+   y los robots en tránsito dependen de su apilamiento). */
+.robot,.rc{contain:layout style}
