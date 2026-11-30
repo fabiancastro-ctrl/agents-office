@@ -11,17 +11,18 @@ const CHG_CLASS = {
   'en conflicto': 'd',
   'sin cambios pendientes': 'ok'
 };
-function chgRow(f) {
+// `attrs`: what makes the row clickable; the robot's block opens the viewer (data-chg-open), the Cambios zone has its own.
+function chgRow(f, attrs = `data-chg-open="${esc(f.path)}"`) {
   const nums =
     f.add != null || f.del != null
       ? `<span class="chg-n">${f.add != null ? `<i class="a">+${f.add}</i>` : ''}${f.del ? `<i class="d">−${f.del}</i>` : ''}</span>`
       : '';
   const tip = f.pending
     ? f.status === 'nuevo'
-      ? 'Archivo nuevo: se abre tal cual'
-      : 'Abre en VS Code el diff contra el último commit'
-    : 'Ya está en un commit (o volvió a como estaba): se abre tal cual';
-  return `<button type="button" class="chg-f ${CHG_CLASS[f.status] || 'm'}" data-chg-open="${esc(f.path)}" title="${esc(tip)}\n${esc(f.path)}"><b>${esc(fileName(f.shown))}</b><span class="chg-dir">${esc(f.shown.includes('/') ? f.shown.slice(0, f.shown.lastIndexOf('/')) : '')}</span>${nums}<span class="chg-s">${esc(f.status)}</span></button>`;
+      ? 'Archivo nuevo: se ve completo como agregado en el visor (⌘/Ctrl + clic: VS Code)'
+      : 'Abre el diff en el visor (⌘/Ctrl + clic: VS Code)'
+    : 'Ya está en un commit: abre el diff de ese commit en el visor (⌘/Ctrl + clic: VS Code)';
+  return `<button type="button" class="chg-f ${CHG_CLASS[f.status] || 'm'}" ${attrs} title="${esc(tip)}\n${esc(f.path)}"><b>${esc(fileName(f.shown))}</b><span class="chg-dir">${esc(f.shown.includes('/') ? f.shown.slice(0, f.shown.lastIndexOf('/')) : '')}</span>${nums}<span class="chg-s">${esc(f.status)}</span></button>`;
 }
 
 function changesBlock(d) {
@@ -83,7 +84,13 @@ onClick('[data-chg-refresh]', (_, e) => {
   $('#chg-box', PANEL)?.setAttribute('open', '');
   loadChanges(st.selected);
 });
-onClick('[data-chg-open]', async f => {
+onClick('[data-chg-open]', async (f, e) => {
+  if (!(e.metaKey || e.ctrlKey)) {
+    // The viewer, with the robot's files as the list to walk with [ and ]
+    const c = chg.cache.get(st.selected);
+    const nav = c ? c.repos.flatMap(r => [...r.files, ...r.others].map(x => x.path)) : [f.dataset.chgOpen];
+    return openDiff({ owner: st.selected, live: true, nav: [...new Set(nav)], path: f.dataset.chgOpen });
+  }
   const r = await api('POST', `/api/robots/${encodeURIComponent(st.selected)}/cambios-abrir`, { path: f.dataset.chgOpen }).catch(
     () => null
   );

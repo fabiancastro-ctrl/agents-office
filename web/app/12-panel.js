@@ -20,7 +20,7 @@ function select(sel) {
 
 // Parcha el DOM existente en vez de reemplazarlo: así la ventana no parpadea con cada evento de los robots
 // (se conservan scroll, foco, imágenes y lo escrito). #log y #pane se actualizan aparte, de forma incremental.
-const MORPH_SKIP = new Set(['log', 'pane']);
+const MORPH_SKIP = new Set(['log', 'pane', 'dv-body']);
 // Un control (botón, enlace o algo clicable con data-pick/data-docpath/…) solo se reutiliza si conserva su acción:
 // si no, el elemento que acabas de pulsar podía volverse otro botón mientras el clic seguía su camino (p. ej.
 // «🎨 Apariencia» se convertía en «⏰ Despiértame cuando…» y abría Rutinas). Si la acción cambia, se reemplaza.

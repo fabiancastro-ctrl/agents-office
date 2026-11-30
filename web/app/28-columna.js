@@ -2,7 +2,7 @@
 // Robots keeps the urgency-ordered cards (06-tarjetas.js). Salas and Rutinas are compact lists: clicking a room enters
 // it, clicking a routine opens it. The chosen tab is remembered in localStorage; every tab shows a counter, in amber
 // when something in it needs you.
-const COL_TABS = ['robots', 'salas', 'rutinas'];
+const COL_TABS = ['robots', 'salas', 'rutinas', 'cambios'];
 const colUi = { tab: 'robots' };
 try {
   const t = localStorage.getItem('office.colTab');
@@ -10,7 +10,7 @@ try {
 } catch {
   /* no storage: the default tab */
 }
-const COL_PANE = { robots: CARDS, salas: $('#pane-salas'), rutinas: $('#pane-rutinas') };
+const COL_PANE = { robots: CARDS, salas: $('#pane-salas'), rutinas: $('#pane-rutinas'), cambios: $('#pane-cambios') };
 
 function setColTab(tab, remember = true) {
   if (!COL_TABS.includes(tab)) return;
@@ -29,6 +29,7 @@ function setColTab(tab, remember = true) {
     b.setAttribute('aria-selected', String(t === tab));
     b.tabIndex = t === tab ? 0 : -1;
   }
+  if (tab === 'cambios') setTimeout(loadZone); // (after the whole page script ran) // git is asked only while this tab is open
 }
 
 // A routine «needs you» when its last run failed.
@@ -104,6 +105,11 @@ function renderColumn() {
     st.salas.some(s => salaInfo(s).need)
   );
   set('rutinas', st.routines.filter(r => !r.paused).length, st.routines.some(routineNeeds));
+  set(
+    'cambios',
+    robots.reduce((n, a) => n + (a.data.files || 0), 0),
+    false
+  ); // files touched (from the snapshot, no git)
 }
 
 for (const b of document.querySelectorAll('[data-ctab]'))

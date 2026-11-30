@@ -725,3 +725,101 @@ test('dormir: un robot escribiendo su resumen para dormir cuenta como «resumen 
   assert.equal(rel.blockedBy({ needsPermission: true }), 'permiso');
   assert.equal(rel.blockedBy({}), null);
 });
+
+// ---- diff viewer: pure parts of web/app/26-diff-puro.js ----
+async function diffPure() {
+  const vm = await import('node:vm');
+  const src = fs.readFileSync(new URL('../web/app/26-diff-puro.js', import.meta.url), 'utf8');
+  const code = src.slice(src.indexOf('// diff-pure:start'), src.indexOf('// diff-pure:end'));
+  const ctx = vm.createContext({});
+  vm.runInContext(`${code}\nthis.p = { parseDiff, gapBefore, gapAfter, sideRows, hlLine, langOf };`, ctx);
+  const plain = f => (...a) => JSON.parse(JSON.stringify(f(...a))); // objects from the vm have another realm's prototypes
+  const { parseDiff, gapBefore, gapAfter, sideRows, hlLine, langOf } = ctx.p;
+  return { parseDiff: plain(parseDiff), gapBefore: plain(gapBefore), gapAfter: plain(gapAfter), sideRows: plain(sideRows), hlLine, langOf };
+}
+
+test('diff parser: hunks, line numbers, new/deleted files, binaries and a removed line that looks like a header', async () => {
+  const { parseDiff } = await diffPure();
+  const text = [
+    'diff --git a/a.go b/a.go',
+    'index 1..2 100644',
+    '--- a/a.go',
+    '+++ b/a.go',
+    '@@ -1,4 +1,4 @@ func main()',
+    ' uno',
+    '-dos',
+    '--- no es cabecera',
+    '+tres',
+    '+cuatro',
+    ' fin',
+    '\\ No newline at end of file',
+    'diff --git a/n.txt b/n.txt',
+    'new file mode 100644',
+    '--- /dev/null',
+    '+++ b/n.txt',
+    '@@ -0,0 +1,2 @@',
+    '+x',
+    '+y',
+    'diff --git a/d.txt b/d.txt',
+    'deleted file mode 100644',
+    '--- a/d.txt',
+    '+++ /dev/null',
+    '@@ -1 +0,0 @@',
+    '-z',
+    'diff --git a/b.png b/b.png',
+    'Binary files a/b.png and b/b.png differ'
+  ].join('\n');
+  const files = parseDiff(text);
+  assert.deepEqual(
+    files.map(f => [f.newPath, f.status, f.add, f.del, f.binary]),
+    [
+      ['a.go', 'modificado', 2, 2, false],
+      ['n.txt', 'nuevo', 2, 0, false],
+      ['d.txt', 'borrado', 0, 1, false],
+      ['b.png', 'modificado', 0, 0, true]
+    ]
+  );
+  const h = files[0].hunks[0];
+  assert.equal(h.ctx, 'func main()');
+  assert.deepEqual(
+    h.lines.map(l => [l.t, l.o, l.n]),
+    [[' ', 1, 1], ['-', 2, 0], ['-', 3, 0], ['+', 0, 2], ['+', 0, 3], [' ', 4, 4], ['\\', 0, 0]]
+  );
+});
+
+test('diff gaps between hunks and side-by-side pairing', async () => {
+  const { gapBefore, gapAfter, sideRows, parseDiff } = await diffPure();
+  const f = parseDiff('@@ -5,2 +5,2 @@\n a\n-b\n+c\n@@ -20,1 +21,1 @@\n-x\n+y\n')[0];
+  assert.equal(f.hunks.length, 2);
+  assert.deepEqual(gapBefore(f.hunks, 0), { from: 1, n: 4, delta: 0 });
+  const g = gapBefore(f.hunks, 1);
+  assert.deepEqual([g.from, g.n, g.delta], [7, 14, -1]);
+  assert.equal(gapAfter(f.hunks, 30).n, 9);
+  assert.equal(gapAfter(f.hunks, 0).n, 0);
+  const rows = sideRows(f.hunks[0].lines);
+  assert.deepEqual(
+    rows.map(r => [r.a?.s ?? null, r.b?.s ?? null]),
+    [['a', 'a'], ['b', 'c']]
+  );
+  const uneven = sideRows(parseDiff('@@ -1,3 +1,2 @@\n-a\n-b\n-c\n+d\n+e\n')[0].hunks[0].lines);
+  assert.deepEqual(
+    uneven.map(r => [r.a?.s ?? null, r.b?.s ?? null]),
+    [['a', 'd'], ['b', 'e'], ['c', null]]
+  );
+});
+
+test('light highlighter: keywords, strings, comments, numbers; escapes HTML; unknown language stays plain', async () => {
+  const { hlLine, langOf } = await diffPure();
+  assert.equal(langOf('src/a.go'), 'go');
+  assert.equal(langOf('x/README.md'), 'md');
+  assert.equal(langOf('Makefile'), '');
+  assert.equal(hlLine('<b>', ''), '&lt;b&gt;');
+  assert.equal(hlLine('const a = "x<y"; // hi', 'js'), '<i class="hl-k">const</i> a = <i class="hl-s">&quot;x&lt;y&quot;</i>; <i class="hl-c">// hi</i>');
+  assert.match(hlLine('func main() {', 'go'), /<i class="hl-k">func<\/i> <i class="hl-f">main<\/i>\(\)/);
+  assert.match(hlLine('SELECT 1 FROM t -- c', 'sql'), /hl-k">SELECT.*hl-n">1.*hl-k">FROM.*hl-c">-- c/);
+  assert.match(hlLine('  "k": 3,', 'json'), /<i class="hl-k">&quot;k&quot;<\/i>: <i class="hl-n">3<\/i>/);
+  assert.match(hlLine('name: "x" # c', 'yaml'), /hl-k">name.*hl-s.*hl-c">/);
+  assert.equal(hlLine('echo a#b', 'sh').includes('hl-c'), false, '# inside a word is not a comment');
+  assert.match(hlLine('## Title', 'md'), /^<i class="hl-k">/);
+  assert.equal(hlLine('x'.repeat(700), 'js').includes('<i'), false, 'very long lines are not highlighted');
+});

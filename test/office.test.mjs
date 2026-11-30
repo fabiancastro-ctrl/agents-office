@@ -1611,6 +1611,126 @@ test('cambios: archivos que tocó el robot con su estado en git, otros cambios d
   }
 });
 
+test('visor de cambios: diff de un archivo, commits del robot, un commit, y rechazo de lo ajeno (../, symlink, hash inválido)', async () => {
+  const o = await startOffice();
+  try {
+    const repo = path.join(o.ws, 'svc');
+    fs.mkdirSync(path.join(repo, 'src'), { recursive: true });
+    const g = (...a) => execFileSync('git', ['-C', repo, '-c', 'user.email=t@t', '-c', 'user.name=Tester', ...a], { stdio: 'pipe' }).toString();
+    g('init', '-q', '-b', 'main');
+    fs.writeFileSync(path.join(repo, 'src/a.go'), 'uno\ndos\ntres\n');
+    fs.writeFileSync(path.join(repo, 'src/c.go'), 'viejo\n');
+    fs.writeFileSync(path.join(repo, 'secret.txt'), 'no es del robot\n');
+    g('add', '.');
+    g('commit', '-qm', 'base');
+    await sleep(1200); // commits are dated to the second: «base» must be older than the robot, and the robot's commit newer
+    await o.api('POST', '/api/robots', libre('dev'));
+    await sleep(1200);
+    const edit = (tool, f) => o.hook('dev', { hook_event_name: 'PostToolUse', tool_name: tool, cwd: repo, tool_input: { file_path: f } });
+    // committed by the robot
+    fs.writeFileSync(path.join(repo, 'src/c.go'), 'nuevo\n');
+    await edit('Edit', path.join(repo, 'src/c.go'));
+    g('commit', '-qam', 'Update c');
+    const hash = g('rev-parse', 'HEAD').trim();
+    // pending: modified, new, markdown
+    fs.writeFileSync(path.join(repo, 'src/a.go'), 'uno\nDOS\ntres\n');
+    await edit('Edit', path.join(repo, 'src/a.go'));
+    fs.writeFileSync(path.join(repo, 'src/b.go'), 'x\ny\n');
+    await edit('Write', path.join(repo, 'src/b.go'));
+    fs.writeFileSync(path.join(repo, 'NOTES.md'), '# Hola\n');
+    await edit('Write', path.join(repo, 'NOTES.md'));
+    // a symlink inside the repo that points outside the workspace
+    const outside = path.join(o.base, 'afuera.txt');
+    fs.writeFileSync(outside, 'fuera\n');
+    fs.symlinkSync(outside, path.join(repo, 'link.txt'));
+    await edit('Write', path.join(repo, 'link.txt'));
+    await waitFor(async () => (await o.snapshot()).robots.find(r => r.name === 'dev')?.files === 5, { what: 'que cuente 5 archivos' });
+
+    const ov = (await o.api('GET', '/api/cambios')).body;
+    assert.equal(ov.owners.length, 1);
+    const r0 = ov.owners[0].repos[0];
+    assert.equal(r0.files.find(f => f.shown === 'src/a.go').status, 'modificado');
+    assert.deepEqual(
+      r0.commits.map(c => c.subject),
+      ['Update c'],
+      'only the robot\'s commit (base is older)'
+    );
+
+    const q = (action, params) => o.api('GET', `/api/cambios/${action}?${new URLSearchParams(params)}`);
+    const d1 = (await q('diff', { path: path.join(repo, 'src/a.go'), owner: 'dev' })).body;
+    assert.equal(d1.source, 'pending');
+    assert.match(d1.text, /^-dos$/m);
+    assert.match(d1.text, /^\+DOS$/m);
+    assert.equal(d1.newTotal, 3);
+    const d2 = (await q('diff', { path: path.join(repo, 'src/b.go'), owner: 'dev' })).body;
+    assert.equal(d2.status, 'nuevo');
+    assert.match(d2.text, /^@@ -0,0 \+1,2 @@/);
+    assert.match(d2.text, /^\+y$/m);
+    const d3 = (await q('diff', { path: path.join(repo, 'src/c.go'), owner: 'dev' })).body;
+    assert.equal(d3.source, 'commit', 'nothing pending: the diff of the robot\'s last commit');
+    assert.equal(d3.commit.subject, 'Update c');
+    assert.match(d3.text, /^-viejo$/m);
+    assert.equal((await q('diff', { path: path.join(repo, 'src/c.go'), owner: 'dev', commit: hash })).body.rev, hash);
+    assert.equal((await q('file', { path: path.join(repo, 'src/a.go') })).body.text, 'uno\nDOS\ntres\n');
+    assert.equal((await q('file', { path: path.join(repo, 'src/c.go'), commit: hash })).body.text, 'nuevo\n');
+    // the whole commit
+    const cm = (await q('commit', { repo, commit: hash })).body;
+    assert.equal(cm.subject, 'Update c');
+    assert.equal(cm.author, 'Tester');
+    assert.deepEqual(cm.files, [{ rel: 'src/c.go', add: 1, del: 1 }]);
+    assert.match(cm.text, /^\+nuevo$/m);
+    const lg = (await q('log', { owner: 'dev' })).body;
+    assert.equal(lg.repos[0].commits.length, 1);
+
+    // rejected: outside the lists, «..», symlink to the outside, .git, invalid hash, relative path, unknown repo
+    assert.equal((await q('diff', { path: '/etc/hosts' })).status, 403);
+    assert.equal((await q('diff', { path: path.join(repo, 'src/../../../../../etc/hosts') })).status, 403);
+    assert.equal((await q('file', { path: path.join(repo, 'link.txt') })).status, 403, 'a symlink to the outside is resolved and refused');
+    assert.equal((await q('file', { path: path.join(repo, '.git/config') })).status, 403);
+    assert.equal((await q('diff', { path: 'src/a.go' })).status, 403);
+    assert.equal((await q('commit', { repo, commit: 'zzzzzzz' })).status, 400);
+    assert.equal((await q('commit', { repo, commit: '--output=/tmp/x' })).status, 400);
+    assert.equal((await q('diff', { path: path.join(repo, 'src/a.go'), commit: 'abc' })).status, 400);
+    assert.equal((await q('commit', { repo: '/etc', commit: hash })).status, 403);
+    assert.equal((await q('commit', { repo: o.ws, commit: hash })).status, 403, 'the workspace folder is not a repo of the lists');
+    assert.equal((await q('commit', { repo, commit: '0123456789abcdef' })).status, 404);
+    // in the repo but not in the robot's list: allowed (inside its git root), as the block's «otros cambios»
+    assert.equal((await q('diff', { path: path.join(repo, 'secret.txt') })).status, 200);
+    assert.equal((await o.api('POST', '/api/cambios', {})).status, 405);
+  } finally {
+    await o.stop();
+  }
+});
+
+test('visor de cambios: un diff muy grande no se manda entero; «solo el principio» sí', async () => {
+  const o = await startOffice();
+  try {
+    const repo = path.join(o.ws, 'big');
+    fs.mkdirSync(repo, { recursive: true });
+    const g = (...a) => execFileSync('git', ['-C', repo, '-c', 'user.email=t@t', '-c', 'user.name=t', ...a], { stdio: 'pipe' });
+    g('init', '-q', '-b', 'main');
+    fs.writeFileSync(path.join(repo, 'x.txt'), 'a\n');
+    g('add', '.');
+    g('commit', '-qm', 'base');
+    await o.api('POST', '/api/robots', libre('dev'));
+    fs.writeFileSync(path.join(repo, 'x.txt'), Array.from({ length: 6000 }, (_, i) => `linea ${i}`).join('\n') + '\n');
+    fs.writeFileSync(path.join(repo, 'bin.dat'), Buffer.from([1, 2, 0, 3, 0, 0]));
+    for (const f of ['x.txt', 'bin.dat']) await o.hook('dev', { hook_event_name: 'PostToolUse', tool_name: 'Write', cwd: repo, tool_input: { file_path: path.join(repo, f) } });
+    await waitFor(async () => (await o.snapshot()).robots.find(r => r.name === 'dev')?.files === 2, { what: 'dos archivos' });
+    const url = p => `/api/cambios/diff?path=${encodeURIComponent(path.join(repo, p))}&owner=dev`;
+    const big = (await o.api('GET', url('x.txt'))).body;
+    assert.equal(big.big, true);
+    assert.equal(big.text, '');
+    assert.ok(big.lines >= 6000);
+    const part = (await o.api('GET', url('x.txt') + '&partial=1')).body;
+    assert.equal(part.truncated, true);
+    assert.equal(part.text.split('\n').length, 401);
+    assert.equal((await o.api('GET', url('bin.dat'))).body.binary, true);
+  } finally {
+    await o.stop();
+  }
+});
+
 test('choques: dos robots vivos que editaron el mismo archivo se avisan; «Entendido» calla hasta que alguien lo edite otra vez', async () => {
   const o = await startOffice();
   try {

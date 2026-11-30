@@ -9,6 +9,7 @@ const KEYS = [
   ['/', 'Buscar en las conversaciones'],
   ['P', 'Para enviar (mensajes fijados)'],
   ['H', 'Archivo de despedidos (resúmenes para retomar)'],
+  ['[ / ]', 'Archivo anterior / siguiente en el visor de cambios'],
   ['+ / − / 0', 'Acercar / alejar / ver todo el mapa'],
   ['N', 'Nuevo encargo'],
   ['C', 'Modo cine: solo el mapa a pantalla completa'],

@@ -286,8 +286,8 @@ function renderPanel() {
   const wasHidden = $('#dialog').hidden;
   const sameView = !wasHidden && PANEL.dataset.view === sel;
   $('#dialog').hidden = false;
-  $('#dlg-card').classList.toggle('wide', sel === '@cron' || sel === '@usage' || sel === '@war' || sel === '@oficina' || sel === '@cierre' || sel === '@cuaderno');
-  $('#dlg-card').classList.toggle('tall', !!a || !!sala || sel === '@arch');
+  $('#dlg-card').classList.toggle('wide', sel === '@cron' || sel === '@usage' || sel === '@war' || sel === '@oficina' || sel === '@cierre' || sel === '@cuaderno' || sel === '@diff');
+  $('#dlg-card').classList.toggle('tall', !!a || !!sala || sel === '@arch' || sel === '@diff');
   const html = a
     ? robotPanel(a)
     : sala
@@ -316,7 +316,9 @@ function renderPanel() {
                             ? oficinaPanel()
                             : sel === '@cuaderno'
                               ? cuadernoPanel()
-                              : sel === '@pins'
+                              : sel === '@diff'
+                                ? diffPanel()
+                                : sel === '@pins'
                               ? pinsPanel()
                               : newPanel();
   if (sameView) {
@@ -376,6 +378,7 @@ function renderPanel() {
   }
   if (sel === '@oficina') loadSalud();
   if (sel === '@cuaderno') loadCuaderno();
+  if (sel === '@diff') paintDiff();
   if (sel === '@cron') cronOpened();
   if (sel === '@arch' && st.focusRetake) {
     st.focusRetake = false;
