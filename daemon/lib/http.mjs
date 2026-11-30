@@ -35,6 +35,7 @@ import { moveToSala, salas, salasApi, salaView } from './salas.mjs';
 import { mantenimientoApi } from './mantenimiento.mjs';
 import { cuadernoApi, summary as memoriaSummary } from './cuaderno.mjs';
 import { openChange, robotChanges } from './cambios.mjs';
+import { visorApi } from './visor.mjs';
 import { ackClash } from './choques.mjs';
 import { allowRule, ruleFor, settingsFile } from './permisos.mjs';
 import { cuentasApi, limitAction } from './continuidad.mjs';
@@ -434,6 +435,7 @@ const server = http.createServer(async (req, res) => {
       }
       return send(res, 200, { repos });
     }
+    if (await visorApi(req, res, url, parts)) return;
     if (await cuentasApi(req, res, url, parts)) return;
     if (await rutinasApi(req, res, url, parts)) return;
     if (await mantenimientoApi(req, res, url)) return;

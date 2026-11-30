@@ -150,7 +150,8 @@ async function repoChanges(top) {
   return { branch: branch.trim(), pending };
 }
 
-async function robotChanges(r) {
+// `memo` (optional): repo root → promise of its status, so the Cambios zone asks git once per repo for all robots.
+async function robotChanges(r, memo = new Map()) {
   const files = r.files || [];
   const byTop = new Map(); // raíz → archivos del robot ahí
   const outside = [];
@@ -168,7 +169,8 @@ async function robotChanges(r) {
   if (cwdTop && !byTop.has(cwdTop)) byTop.set(cwdTop, []);
   const repos = [];
   for (const [top, mine] of byTop) {
-    const { branch, pending } = await repoChanges(top);
+    if (!memo.has(top)) memo.set(top, repoChanges(top));
+    const { branch, pending } = await memo.get(top);
     const own = new Set(mine);
     const row = p => {
       const x = pending.get(p);
@@ -254,4 +256,4 @@ async function openChange(r, p) {
   return { status: 200, mode: 'archivo' };
 }
 
-export { filesFromTranscript, openChange, real, robotChanges, trackFile };
+export { filesFromTranscript, git, openChange, real, robotChanges, topOf, trackFile };

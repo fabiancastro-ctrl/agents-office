@@ -251,6 +251,8 @@ function archiveRobot(r, reason, robotSummary, by = 'robot') {
     transcript: r.transcript || null,
     sessionId: r.sessionId || null,
     startedAt: r.startedAt,
+    files: (r.files || []).slice(-100), // for the Cambios zone: archived robots of the last 24 h keep their changes
+    gitCwd: r.gitCwd || null,
     leftAt: now(),
     reason,
     docs: r.docs.map(d => d.path),
