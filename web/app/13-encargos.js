@@ -100,13 +100,60 @@ function robotMenu(d) {
 const closePm = except => {
   for (const m of PANEL.querySelectorAll('.pm[open]')) if (m !== except) m.removeAttribute('open');
 };
-// «Cambios» lives in the «⋯» menu: open its block, load git and bring it into view.
-onClick('[data-open-changes]', () => {
-  chg.open = true;
-  $('#chg-box', PANEL)?.setAttribute('open', '');
-  loadChanges(st.selected);
-  $('#chg-box', PANEL)?.scrollIntoView({ block: 'nearest' });
-});
+// Right column of the robot window, in tabs: Consola · Documentos · Cambios · Equipo (kids and subagents). Only the tabs
+// with something show up, each with its count; the chosen one is remembered while the page lives and falls back to
+// Consola when this robot has nothing there. Every pane stays in the DOM (hidden), so #pane keeps refreshing.
+const rpUi = { tab: 'consola' };
+function rpTabs(d, subs) {
+  const team = kidsBlock(d) + subs,
+    docs = docsBlock(d),
+    changes = changesBlock(d);
+  const teamN = (d.kids?.length || 0) + (d.parent ? 1 : 0) + d.subs.length;
+  const tabs = [
+    ['consola', `${icon('play')} Consola`, true, d.needsPermission ? '!' : ''],
+    ['docs', `${icon('doc')} Documentos`, !!docs, d.docs.length],
+    ['cambios', `${icon('receipt')} Cambios`, !!changes, d.files || ''],
+    ['equipo', `${icon('bot')} Equipo`, !!team, teamN]
+  ].filter(t => t[2]);
+  const cur = tabs.some(t => t[0] === rpUi.tab) ? rpUi.tab : 'consola';
+  if (cur === 'cambios' && !chg.open) {
+    chg.open = true; // the Cambios tab is its block opened: load git once
+    setTimeout(() => loadChanges(d.name));
+  }
+  const pane = (k, html) => `<div class="rp-pane" data-rp-pane="${k}"${k === cur ? '' : ' hidden'}>${html}</div>`;
+  const bar =
+    tabs.length > 1
+      ? `<div class="rp-tabs" role="tablist" aria-label="Consola, documentos, cambios y equipo de ${esc(d.name)}">${tabs
+          .map(
+            ([k, label, , n]) =>
+              `<button type="button" role="tab" class="rp-tab${k === cur ? ' on' : ''}${n === '!' ? ' need' : ''}" aria-selected="${k === cur}" data-rp-tab="${k}">${label}${n !== '' && n != null ? ` <b class="ct-n${n === '!' ? ' need' : ''}">${n}</b>` : ''}</button>`
+          )
+          .join('')}</div>`
+      : '<h4>Consola en vivo</h4>';
+  return (
+    bar +
+    pane(
+      'consola',
+      paneCache.has(d.name)
+        ? `<pre class="term" id="pane">${esc(paneCache.get(d.name))}</pre>`
+        : `<pre class="term loading" id="pane" aria-busy="true" aria-label="Cargando la consola">${skeleton(16)}</pre>`
+    ) +
+    (docs ? pane('docs', docs) : '') +
+    (changes ? pane('cambios', changes) : '') +
+    (team ? pane('equipo', team) : '')
+  );
+}
+function setRpTab(k) {
+  rpUi.tab = k;
+  if (k === 'cambios') {
+    chg.open = true;
+    if (st.robots.has(st.selected)) loadChanges(st.selected);
+  }
+  schedulePanel();
+}
+onClick('[data-rp-tab]', b => setRpTab(b.dataset.rpTab));
+// «Cambios» in the «⋯» menu: its tab.
+onClick('[data-open-changes]', () => setRpTab('cambios'));
 // Picking an item closes the menu (the item's own handler runs first); so do a click outside it and Escape.
 PANEL.addEventListener('click', e => {
   if (e.target.closest('.pm-list .mi')) closePm();
@@ -166,13 +213,8 @@ function robotPanel(a) {
           <div class="chat-tools"><label class="btn sm attach">Adjuntar<input type="file" multiple hidden data-attfor="chat"></label><button type="button" class="btn sm" data-bigedit="chat-in" title="Abre un editor grande para respuestas o contextos largos (Enter envía, Shift+Enter salto de línea)">⤢ Expandir</button><small class="muted">/ comandos y skills · códigos y repos se sugieren solos · Tab elige</small></div>
         </form>
       </div>
-      <div class="rp-col" style="--extra:${(d.subs.length ? 150 : 0) + (d.docs.length ? 205 : 0) + (d.files ? (chg.open ? 250 : 40) : 0)}px">
-        ${kidsBlock(d)}
-        ${subs}
-        ${docsBlock(d)}
-        ${changesBlock(d)}
-        <h4>Consola en vivo</h4>
-        ${paneCache.has(d.name) ? `<pre class="term" id="pane">${esc(paneCache.get(d.name))}</pre>` : `<pre class="term loading" id="pane" aria-busy="true" aria-label="Cargando la consola">${skeleton(16)}</pre>`}
+      <div class="rp-col">
+        ${rpTabs(d, subs)}
         <div class="pbar" id="pbar">
           <button class="btn sm" data-act="console">Abrir consola en Terminal</button>
           <button class="btn sm" data-act="again" title="Abre «Nuevo encargo» con lo mismo que le pediste a este robot">↻ Lanzar otro igual</button>

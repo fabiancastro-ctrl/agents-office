@@ -1615,6 +1615,21 @@ html[data-theme=light] .lg.shell pre.x{background:#1d2533}
 .dlg-card.split.tall .rp-col>.log{flex:none;height:calc(100vh - 380px);min-height:200px}
 .dlg-card.split.tall .rp-col>.term{flex:none;height:220px}
 @media (max-width:900px){.dlg-card.tall>.panel{display:grid}.dlg-card.tall .rp-col>.log,.dlg-card.tall .rp-col>.term{flex:none;height:auto;max-height:45vh}}
+/* Robot window, right column in tabs (rpTabs, 13-encargos.js): the open pane takes the free height and scrolls alone. */
+.rp-tabs{display:flex;flex-wrap:wrap;gap:4px;border-bottom:1px solid var(--line);padding-bottom:6px}
+.rp-tab{display:inline-flex;align-items:center;gap:5px;min-height:28px;padding:0 10px;background:transparent;border:1px solid var(--line);border-radius:var(--ctl-r);color:var(--muted);font-size:var(--fs-2);font-weight:600;cursor:pointer}
+.rp-tab:hover{color:var(--ink);border-color:var(--wall)}
+.rp-tab.on{background:var(--panel-2);color:var(--ink);border-color:var(--amber)}
+.rp-tab.need{border-color:var(--st-need);color:var(--ink)}
+.rp-tab .ic{width:13px;height:13px}
+.rp-pane{display:grid;gap:10px;align-content:start;min-width:0;min-height:0;overflow:auto;overscroll-behavior:contain;max-height:46vh}
+.rp-pane[data-rp-pane=consola]{overflow:visible}
+.rp-pane .doclist{max-height:none}
+.dlg-card.tall .rp-col>.rp-pane{flex:1 1 0;max-height:none;min-height:120px}
+.dlg-card.tall .rp-col>.rp-pane[data-rp-pane=consola]{display:flex;flex-direction:column}
+.dlg-card.tall .rp-pane>.term{flex:1 1 0;height:auto;min-height:100px;max-height:none}
+.dlg-card.split.tall .rp-col>.rp-pane{flex:none;height:220px}
+@media (max-width:900px){.dlg-card.tall .rp-col>.rp-pane{flex:none;max-height:45vh}}
 
 /* ---------- archivo de despedidos: archivador en tu escritorio y lista con sus resúmenes ---------- */
 .archivador{position:absolute;z-index:4;cursor:pointer;display:grid;grid-template-rows:repeat(3,1fr);gap:2px;padding:3px;border-radius:3px;
