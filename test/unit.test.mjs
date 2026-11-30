@@ -823,3 +823,59 @@ test('light highlighter: keywords, strings, comments, numbers; escapes HTML; unk
   assert.match(hlLine('## Title', 'md'), /^<i class="hl-k">/);
   assert.equal(hlLine('x'.repeat(700), 'js').includes('<i'), false, 'very long lines are not highlighted');
 });
+
+test('cambios: elegir la base, el modo por defecto y el filtro de ruido', async () => {
+  const p = await import('../daemon/lib/cambios-puro.mjs');
+  // base: the remote's default branch wins, then origin/main, origin/master, main, master
+  assert.equal(p.pickBase({ originHead: 'origin/develop', exists: ['origin/develop', 'origin/main', 'main'] }), 'origin/develop');
+  assert.equal(p.pickBase({ originHead: 'origin/develop', exists: ['origin/main'] }), 'origin/main', 'origin/HEAD pointing nowhere is ignored');
+  assert.equal(p.pickBase({ exists: ['master', 'main'] }), 'main');
+  assert.equal(p.pickBase({ exists: ['master', 'origin/master'] }), 'origin/master');
+  assert.equal(p.pickBase({ exists: [] }), '');
+  assert.equal(p.pickBase({ originHead: '--evil', exists: ['--evil'] }), '');
+  assert.equal(p.baseName('origin/master'), 'master');
+  assert.equal(p.isBaseBranch('main', 'origin/main'), true);
+  assert.equal(p.isBaseBranch('feat', 'origin/main'), false);
+  assert.equal(p.isBaseBranch('main', ''), false);
+  // default mode
+  assert.equal(p.pickMode({ isBase: false, mainCount: 3 }), 'main');
+  assert.equal(p.pickMode({ isBase: false, mainCount: 0 }), 'last');
+  assert.equal(p.pickMode({ isBase: true, mainCount: 5 }), 'last');
+  assert.equal(p.resolveMode('pend', 'main'), 'pend');
+  assert.equal(p.resolveMode('basura', 'main'), 'main');
+  assert.equal(p.resolveMode('', ''), 'last');
+  // noise
+  const home = '/Users/x';
+  const ctx = { tmpDirs: ['/var/folders/ab/T'], home, claudeDirs: ['/Users/x/cuenta-b'], workspace: '/Users/x/ws', docs: ['/Users/x/otro/informe.md'] };
+  const k = f => p.classifyOutside(f, ctx);
+  assert.equal(k('/tmp/a.txt'), 'ignore');
+  assert.equal(k('/private/tmp/claude-1/x'), 'ignore');
+  assert.equal(k('/private/var/folders/zz/T/a'), 'ignore');
+  assert.equal(k('/var/folders/ab/T/a'), 'ignore');
+  assert.equal(k('/Users/x/.claude/projects/p/memory/MEMORY.md'), 'ignore');
+  assert.equal(k('/Users/x/.claude-b/settings.json'), 'ignore');
+  assert.equal(k('/Users/x/cuenta-b/projects/m.md'), 'ignore');
+  assert.equal(k('/Users/x/ws/docs/NR.md'), 'doc');
+  assert.equal(k('/Users/x/ws/sub/docs/NR.md'), 'doc');
+  assert.equal(k('/Users/x/otro/informe.md'), 'doc', 'a document of the robot (trackDoc)');
+  assert.equal(k('/Users/x/ws/docs/datos.csv'), 'other', 'only Markdown under docs/ counts');
+  assert.equal(k('/Users/x/ws/notas.md'), 'other');
+  assert.equal(k('/Users/x/scripts/run.sh'), 'other');
+  assert.equal(k('/Users/xavier/.claude/a'), 'other', 'another home is not ours');
+  const s = p.splitOutside(['/tmp/a', '/Users/x/ws/docs/a.md', '/Users/x/scripts/run.sh'], ctx);
+  assert.deepEqual(s, { other: ['/Users/x/scripts/run.sh'], hidden: { ignore: 1, doc: 1 } });
+  // texts: never empty without saying why
+  const t = p.summaryText;
+  assert.equal(t({ branch: 'main', base: 'origin/main', isBase: true, sinceCount: 0 }), 'En main, sin commits nuevos desde que entró');
+  assert.equal(t({ branch: 'f', base: 'origin/main', ahead: 3, hasUpstream: false }), 'Todo commiteado: 3 commits adelante de main, sin push (la rama no tiene upstream)');
+  assert.equal(t({ branch: 'f', base: 'origin/main', ahead: 1, hasUpstream: true, unpushed: 0 }), 'Todo commiteado: 1 commit adelante de main, con push al día');
+  assert.match(t({ branch: 'f', base: 'origin/master', ahead: 2, pending: 1, hasUpstream: true, unpushed: 2 }), /^1 archivo sin commit; 2 commits adelante de master, 2 commits sin push$/);
+  assert.match(t({ branch: 'f', base: '' }), /sin rama base/i);
+  // git parsing
+  assert.deepEqual(p.parseNameStatus('M\0a.go\0R100\0old.go\0new.go\0A\0b.go\0'), [
+    { status: 'M', path: 'a.go', oldPath: '' },
+    { status: 'R', path: 'new.go', oldPath: 'old.go' },
+    { status: 'A', path: 'b.go', oldPath: '' }
+  ]);
+  assert.deepEqual([...p.parseNumstat('1\t2\ta.go\0-\t-\t\0old\0new\0')], [['a.go', { add: 1, del: 2 }], ['new', { add: null, del: null }]]);
+});

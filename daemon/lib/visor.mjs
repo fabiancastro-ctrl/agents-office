@@ -19,13 +19,14 @@ const PART_LINES = 400;
 const COMMITS_MAX = 30;
 const HASH = /^[0-9a-f]{7,40}$/;
 const GIT_BUF = 4 * 1024 * 1024;
+const GIT_TIMEOUT = 15000;
 const SAFE = ['-c', 'core.quotepath=off', '--literal-pathspecs'];
 
 /* Robots whose changes the zone shows: live ones with files, archived ones (despedidos) of the last 24 h with files. */
 function owners() {
   const out = [];
   for (const r of robots.values())
-    if ((r.files || []).length) out.push({ key: r.name, name: r.name, live: true, files: r.files, gitCwd: r.gitCwd || null, startedAt: r.startedAt });
+    if ((r.files || []).length) out.push({ key: r.name, name: r.name, live: true, files: r.files, docs: r.docs || [], gitCwd: r.gitCwd || null, startedAt: r.startedAt });
   const cut = Date.now() - DAY_MS;
   for (const a of archive.slice().reverse())
     if (a.files?.length && Date.parse(a.leftAt) > cut)
@@ -83,7 +84,7 @@ function allowedRepo(ctx, p) {
 // git with a bounded output: when it overflows, what arrived and `over: true`.
 async function gitOut(top, args) {
   try {
-    return { out: (await run('git', ['-C', top, ...SAFE, ...args], { maxBuffer: GIT_BUF })).stdout, over: false };
+    return { out: (await run('git', ['-C', top, ...SAFE, ...args], { maxBuffer: GIT_BUF, timeout: GIT_TIMEOUT })).stdout, over: false };
   } catch (e) {
     if (e.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') return { out: String(e.stdout || ''), over: true };
     return { out: '', over: false, error: e };
@@ -150,13 +151,19 @@ async function commitMeta(top, hash) {
   const msg = body.join('\x1f').trim();
   return { hash: h.trim(), short: h.trim().slice(0, 8), author: an, email: ae, date: at, subject: msg.split('\n')[0], body: msg.split('\n').slice(1).join('\n').trim() };
 }
+/* The base of «Contra main» comes from the client, so it is never a free ref: only a hex hash (checked by the route) that
+   exists in this repo and is an ancestor of HEAD, which is what the merge-base the daemon itself computed always is. */
+const validBase = async (top, hash) =>
+  HASH.test(hash || '') &&
+  !(await gitOut(top, ['cat-file', '-e', `${hash}^{commit}`])).error &&
+  !(await gitOut(top, ['merge-base', '--is-ancestor', hash, 'HEAD'])).error;
 const commitExists = async (top, hash) => HASH.test(hash || '') && !(await gitOut(top, ['cat-file', '-e', `${hash}^{commit}`])).error;
 
 const DIFF_ARGS = ['-p', '-U3', '--no-ext-diff', '--no-textconv', '--no-color', '--no-renames'];
 
 /* The diff of one file. Pending changes: against HEAD (new or untracked: everything added). Nothing pending: the last
    commit of the robot that touched it; if none, the current content. With `commit`: that commit's diff of the file. */
-async function fileDiff(o, abs, { commit, partial }) {
+async function fileDiff(o, abs, { commit, baseRef, partial }) {
   const top = await topOf(path.dirname(abs));
   const base = { path: abs, rel: top ? path.relative(top, abs) : path.basename(abs), repo: top || '', partial: !!partial };
   const asContent = () => {
@@ -178,6 +185,17 @@ async function fileDiff(o, abs, { commit, partial }) {
   }
   const state = await fileState(top, base.rel);
   const hasHead = !(await gitOut(top, ['rev-parse', '--verify', '-q', 'HEAD'])).error;
+  if (baseRef && hasHead && !state?.untracked) {
+    // «Contra main»: the work tree against the merge-base (what the branch committed plus what is pending)
+    if (!(await validBase(top, baseRef))) return { error: 'Esa base no es un ancestro de la rama actual del repositorio.', code: 400 };
+    const [diff, ns] = await Promise.all([
+      gitOut(top, ['diff', ...DIFF_ARGS, baseRef, '--', base.rel]),
+      gitOut(top, ['diff', '--name-status', '--no-renames', baseRef, '--', base.rel])
+    ]);
+    const w = readWorking(abs, true);
+    const total = w && !w.binary && w.whole ? w.text.split('\n').length - (w.text.endsWith('\n') ? 1 : 0) : null;
+    return finish('base', diff, { status: STATUS[ns.out.trim()[0]] || state?.status || 'modificado', rev: '', baseRev: baseRef.slice(0, 8), newTotal: total });
+  }
   if (state) {
     const w = readWorking(abs, true);
     const total = w && !w.binary && w.whole ? w.text.split('\n').length - (w.text.endsWith('\n') ? 1 : 0) : null;
@@ -255,17 +273,13 @@ async function overview() {
   const ctx = await context();
   const list = await Promise.all(
     ctx.list.map(async o => {
-      const ch = await robotChanges({ files: o.files, gitCwd: o.gitCwd }, memo);
-      const repos = [];
-      for (const r of ch.repos) {
-        const commits = await commitsIn(o, r.top, r.files.length ? r.files.map(f => f.shown) : null);
-        if (!r.files.length && !commits.length) continue;
-        repos.push({ top: r.top, name: r.name, branch: r.branch, files: r.files, commits, filtered: r.files.length > 0, pending: r.files.filter(f => f.pending).length });
-      }
-      return { key: o.key, name: o.name, live: o.live, startedAt: o.startedAt, leftAt: o.leftAt || null, repos };
+      const ch = await robotChanges({ files: o.files, docs: o.docs, gitCwd: o.gitCwd, startedAt: o.startedAt }, memo);
+      // everything robotChanges knows per repo (the three modes, base, summary), minus the legacy lists the zone does not use
+      const repos = ch.repos.map(({ files, others, othersMore, ...r }) => ({ ...r, filtered: files.length > 0 }));
+      return { key: o.key, name: o.name, live: o.live, startedAt: o.startedAt, leftAt: o.leftAt || null, repos, outside: ch.outside, outsideHidden: ch.outsideHidden };
     })
   );
-  return { at: Date.now(), owners: list.filter(o => o.repos.length) };
+  return { at: Date.now(), owners: list.filter(o => o.repos.length || o.outside.length) };
 }
 
 const bad = (res, code, msg) => send(res, code, { error: msg });
@@ -280,10 +294,12 @@ async function visorApi(req, res, url, parts) {
   const ctx = await context();
   const commit = q.get('commit') || '';
   if (commit && !HASH.test(commit)) return bad(res, 400, 'Hash de commit inválido.');
+  const baseRef = q.get('base') || '';
+  if (baseRef && !HASH.test(baseRef)) return bad(res, 400, 'Base inválida: debe ser un hash hexadecimal.');
   if (action === 'diff' || action === 'file') {
     const abs = await allowedFile(ctx, q.get('path'));
     if (!abs) return bad(res, 403, 'Ese archivo no es de los cambios de ningún robot.');
-    const out = action === 'diff' ? await fileDiff(ownerOf(ctx, q.get('owner')), abs, { commit, partial: q.get('partial') === '1' }) : await fileContent(abs, commit);
+    const out = action === 'diff' ? await fileDiff(ownerOf(ctx, q.get('owner')), abs, { commit, baseRef, partial: q.get('partial') === '1' }) : await fileContent(abs, commit);
     return out.error ? bad(res, out.code || 400, out.error) : send(res, 200, out);
   }
   if (action === 'log') {

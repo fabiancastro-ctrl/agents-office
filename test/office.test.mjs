@@ -1649,9 +1649,9 @@ test('visor de cambios: diff de un archivo, commits del robot, un commit, y rech
     const ov = (await o.api('GET', '/api/cambios')).body;
     assert.equal(ov.owners.length, 1);
     const r0 = ov.owners[0].repos[0];
-    assert.equal(r0.files.find(f => f.shown === 'src/a.go').status, 'modificado');
+    assert.equal(r0.modes.pend.files.find(f => f.shown === 'src/a.go').status, 'modificado');
     assert.deepEqual(
-      r0.commits.map(c => c.subject),
+      r0.modes.last.commits.map(c => c.subject),
       ['Update c'],
       'only the robot\'s commit (base is older)'
     );
@@ -1694,6 +1694,17 @@ test('visor de cambios: diff de un archivo, commits del robot, un commit, y rech
     assert.equal((await q('commit', { repo: '/etc', commit: hash })).status, 403);
     assert.equal((await q('commit', { repo: o.ws, commit: hash })).status, 403, 'the workspace folder is not a repo of the lists');
     assert.equal((await q('commit', { repo, commit: '0123456789abcdef' })).status, 404);
+    // «Contra main» base: only a hex hash that is an ancestor of HEAD; never a free ref or an option
+    const p = path.join(repo, 'src/a.go');
+    const first = g('rev-list', '--max-parents=0', 'HEAD').trim();
+    assert.equal((await q('diff', { path: p, owner: 'dev', base: 'HEAD~1' })).status, 400);
+    assert.equal((await q('diff', { path: p, owner: 'dev', base: '--output=/tmp/x' })).status, 400);
+    assert.equal((await q('diff', { path: p, owner: 'dev', base: 'main' })).status, 400);
+    assert.equal((await q('diff', { path: p, owner: 'dev', base: '0123456789abcdef' })).status, 400, 'a hash that is not in the repo');
+    const db = (await q('diff', { path: p, owner: 'dev', base: first })).body;
+    assert.equal(db.source, 'base');
+    assert.match(db.text, /^\+DOS$/m);
+    assert.equal(db.baseRev, first.slice(0, 8));
     // in the repo but not in the robot's list: allowed (inside its git root), as the block's «otros cambios»
     assert.equal((await q('diff', { path: path.join(repo, 'secret.txt') })).status, 200);
     assert.equal((await o.api('POST', '/api/cambios', {})).status, 405);
@@ -3331,5 +3342,131 @@ test('dormir: una sala se duerme entera, queda dormida sin cerrarse y despierta 
     assert.deepEqual((await o.api('GET', '/api/dormidos')).body.dormidos, []);
   } finally {
     await o.stop();
+  }
+});
+
+test('cambios contra main: rama con 2 commits y un pendiente, robot en main con un commit, y ruido fuera de git filtrado', async () => {
+  const o = await startOffice();
+  const extra = fs.mkdtempSync('/var/tmp/ao-cambios-');
+  try {
+    const sh = (dir, ...a) => execFileSync('git', ['-C', dir, '-c', 'user.email=t@t', '-c', 'user.name=Tester', ...a], { stdio: 'pipe' }).toString();
+    // a fake remote: a bare repo as origin, origin/HEAD → main
+    const mkRepo = name => {
+      const bare = path.join(extra, `${name}.git`),
+        repo = path.join(o.ws, name);
+      execFileSync('git', ['init', '-q', '--bare', '-b', 'main', bare]);
+      fs.mkdirSync(repo, { recursive: true });
+      sh(repo, 'init', '-q', '-b', 'main');
+      fs.writeFileSync(path.join(repo, 'base.go'), 'uno\n');
+      sh(repo, 'add', '.');
+      sh(repo, 'commit', '-qm', 'base');
+      sh(repo, 'remote', 'add', 'origin', bare);
+      sh(repo, 'push', '-q', '-u', 'origin', 'main');
+      sh(repo, 'remote', 'set-head', 'origin', 'main');
+      return repo;
+    };
+    const feat = mkRepo('feat'),
+      onMain = mkRepo('onmain');
+    await sleep(1200);
+    await o.api('POST', '/api/robots', libre('dev'));
+    await sleep(1200);
+    const edit = (tool, f, cwd = feat) => o.hook('dev', { hook_event_name: 'PostToolUse', tool_name: tool, cwd, tool_input: { file_path: f } });
+    // branch with 2 commits and one pending change + one untracked file
+    sh(feat, 'checkout', '-q', '-b', 'feat-x');
+    fs.writeFileSync(path.join(feat, 'f1.go'), 'a\n');
+    sh(feat, 'add', '.');
+    sh(feat, 'commit', '-qm', 'Add f1');
+    fs.writeFileSync(path.join(feat, 'f2.go'), 'b\n');
+    sh(feat, 'add', '.');
+    sh(feat, 'commit', '-qm', 'Add f2');
+    fs.writeFileSync(path.join(feat, 'f1.go'), 'a\nmas\n'); // pending on a file the branch added
+    fs.writeFileSync(path.join(feat, 'nuevo.go'), 'n\n'); // untracked
+    await edit('Write', path.join(feat, 'f1.go'));
+    await edit('Write', path.join(feat, 'f2.go'));
+    await edit('Write', path.join(feat, 'nuevo.go'));
+    // robot on main with one new commit (local main ahead of origin/main)
+    fs.writeFileSync(path.join(onMain, 'm.go'), 'm\n');
+    sh(onMain, 'add', '.');
+    sh(onMain, 'commit', '-qm', 'Add m');
+    await edit('Write', path.join(onMain, 'm.go'), onMain);
+    // outside git: temporary, a document of the workspace, and a plain file in a folder that is no noise
+    const tmpFile = path.join(os.tmpdir(), `ao-ruido-${process.pid}.log`);
+    fs.writeFileSync(tmpFile, 'x');
+    const docFile = path.join(o.ws, 'docs', 'nota.md');
+    fs.writeFileSync(docFile, '# n\n');
+    const otro = path.join(extra, 'otro.sh'); // not a document type of trackDoc
+    fs.writeFileSync(otro, 'o');
+    for (const f of [tmpFile, docFile, otro]) await edit('Write', f);
+    await waitFor(async () => (await o.snapshot()).robots.find(r => r.name === 'dev')?.files === 7, { what: 'que cuente 7 archivos' });
+
+    sh(feat, 'fetch', '-q', 'origin'); // writes FETCH_HEAD: the date of the last fetch
+    const c = (await o.api('GET', '/api/robots/dev/cambios')).body;
+    const rf = c.repos.find(r => r.name.endsWith('feat'));
+    assert.equal(rf.branch, 'feat-x');
+    assert.equal(rf.base, 'origin/main');
+    assert.equal(rf.baseName, 'main');
+    assert.equal(rf.isBase, false);
+    assert.equal(rf.ahead, 2);
+    assert.equal(rf.hasUpstream, false);
+    assert.equal(rf.defMode, 'main');
+    assert.deepEqual(
+      rf.modes.main.files.map(f => [f.shown, f.status, f.pending]).sort(),
+      [
+        ['f1.go', 'nuevo', true],
+        ['f2.go', 'nuevo', false],
+        ['nuevo.go', 'nuevo', true]
+      ]
+    );
+    assert.equal(rf.modes.main.files.find(f => f.shown === 'f1.go').add, 2, 'committed line plus the pending one');
+    assert.deepEqual(rf.modes.pend.files.map(f => f.shown).sort(), ['f1.go', 'nuevo.go']);
+    assert.deepEqual(rf.modes.last.commits.map(x => x.subject), ['Add f2', 'Add f1']);
+    assert.equal(rf.modes.last.commits[0].files[0].shown, 'f2.go');
+    assert.match(rf.summary, /2 commits adelante de main/);
+    assert.match(rf.summary, /sin push/);
+    assert.ok(rf.fetchAt, 'FETCH_HEAD exists after the fetch');
+    assert.equal(c.repos.find(r => r.name.endsWith('onmain')).fetchAt, null, 'never fetched there: no date');
+
+    const rm = c.repos.find(r => r.name.endsWith('onmain'));
+    assert.equal(rm.branch, 'main');
+    assert.equal(rm.isBase, true);
+    assert.equal(rm.defMode, 'last');
+    assert.equal(rm.ahead, 1);
+    assert.deepEqual(rm.modes.last.commits.map(x => [x.subject, x.fallback, x.files.map(f => f.shown)]), [['Add m', false, ['m.go']]]);
+    assert.equal(rm.modes.pend.count, 0);
+    assert.match(rm.summary, /^En main: todo commiteado, 1 commit adelante de origin\/main/);
+
+    // outside git: only the folder that is no noise; the /tmp file and the docs/ document are filtered
+    assert.deepEqual(c.outside.map(f => f.path), [fs.realpathSync(otro)]);
+    assert.equal(c.outsideHidden.doc, 1);
+    assert.equal(c.outsideHidden.ignore, 1);
+    fs.rmSync(tmpFile, { force: true });
+
+    // the zone gets the same per-repo data
+    const ov = (await o.api('GET', '/api/cambios')).body;
+    assert.equal(ov.owners[0].repos.find(r => r.name.endsWith('feat')).modes.main.count, 3);
+
+    // viewer: «Contra main» goes from the merge-base to the work tree; a commit hash from «Último commit»
+    const q = (params) => o.api('GET', `/api/cambios/diff?${new URLSearchParams(params)}`);
+    const mb = sh(feat, 'merge-base', 'HEAD', 'origin/main').trim();
+    const d = (await q({ path: path.join(feat, 'f1.go'), owner: 'dev', base: mb })).body;
+    assert.equal(d.source, 'base');
+    assert.match(d.text, /^\+mas$/m);
+    assert.match(d.text, /^\+a$/m);
+    const dn = (await q({ path: path.join(feat, 'nuevo.go'), owner: 'dev', base: mb })).body;
+    assert.match(dn.text, /^@@ -0,0 \+1,1 @@/, 'untracked: all added');
+    const h2 = rf.modes.last.commits[0].hash;
+    const dc = (await q({ path: path.join(feat, 'f2.go'), owner: 'dev', commit: h2 })).body;
+    assert.equal(dc.source, 'commit');
+    assert.equal(dc.commit.subject, 'Add f2');
+    // a hash that exists but is not an ancestor of HEAD is refused as a base
+    sh(feat, 'checkout', '-q', '--orphan', 'otra');
+    sh(feat, 'commit', '-q', '--allow-empty', '-m', 'huérfano');
+    const orphan = sh(feat, 'rev-parse', 'HEAD').trim();
+    sh(feat, 'checkout', '-q', 'feat-x');
+    assert.equal((await q({ path: path.join(feat, 'f1.go'), owner: 'dev', base: orphan })).status, 400);
+    assert.equal((await q({ path: path.join(feat, 'f1.go'), owner: 'dev', base: 'origin/main' })).status, 400);
+  } finally {
+    await o.stop();
+    fs.rmSync(extra, { recursive: true, force: true });
   }
 });

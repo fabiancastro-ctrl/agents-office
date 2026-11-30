@@ -7,8 +7,9 @@ const DV_BLOCK = 800;
 const dv = {
   owner: '',
   live: false,
-  nav: [],
+  nav: [], // [{ path, hash, repo, base }] in screen order
   path: '',
+  base: '', // merge-base hash of «Contra main»: the diff goes from there to the work tree
   commit: null, // { repo, hash }: a whole commit when there is no path
   tab: 'diff',
   data: null,
@@ -46,6 +47,7 @@ function openDiff(o) {
     live: !!o.live,
     nav: o.nav || [],
     path: o.path || '',
+    base: o.base || '',
     commit: o.commit || null,
     tab: 'diff',
     partial: false,
@@ -73,7 +75,7 @@ async function loadDiff() {
     } else {
       data = await api(
         'GET',
-        `/api/cambios/diff?path=${dvEnc(dv.path)}&owner=${dvEnc(dv.owner)}${dv.commit ? `&commit=${dv.commit.hash}` : ''}${dv.partial ? '&partial=1' : ''}`
+        `/api/cambios/diff?path=${dvEnc(dv.path)}&owner=${dvEnc(dv.owner)}${dv.commit ? `&commit=${dv.commit.hash}` : ''}${dv.base && !dv.commit ? `&base=${dv.base}` : ''}${dv.partial ? '&partial=1' : ''}`
       );
     }
     if (tok !== dv.tok) return;
@@ -119,9 +121,9 @@ function dvBar() {
   const dir = d ? `${d.rel.includes('/') ? `${d.rel.slice(0, d.rel.lastIndexOf('/'))} · ` : ''}${d.repo.split('/').pop()}` : '';
   const f0 = dv.files[0];
   const chip = d
-    ? `<span class="dv-chip ${dvChipClass(d.status)}">${esc(d.status === 'commit' ? 'ya en un commit' : d.status)}</span>${d.source === 'commit' && d.commit ? `<span class="dv-chip c" title="${esc(d.commit.subject)}">commit ${esc(d.commit.short)}</span>` : ''}${d.source === 'pending' ? '<span class="dv-chip m">sin commit</span>' : ''}`
+    ? `<span class="dv-chip ${dvChipClass(d.status)}">${esc(d.status === 'commit' ? 'ya en un commit' : d.status)}</span>${d.source === 'commit' && d.commit ? `<span class="dv-chip c" title="${esc(d.commit.subject)}">commit ${esc(d.commit.short)}</span>` : ''}${d.source === 'pending' ? '<span class="dv-chip m">sin commit</span>' : ''}${d.source === 'base' ? `<span class="dv-chip c" title="Del merge-base ${esc(d.baseRev)} al árbol de trabajo">contra la base · ${esc(d.baseRev)}</span>` : ''}`
     : '';
-  const i = dv.nav.indexOf(dv.path);
+  const i = dvNavIdx();
   const nav =
     dv.nav.length > 1 && i >= 0
       ? `<span class="dv-nav"><button type="button" class="btn sm ghost" data-dv-step="-1" title="Archivo anterior (tecla [)" ${i === 0 ? 'disabled' : ''}>‹</button><small>${i + 1}/${dv.nav.length}</small><button type="button" class="btn sm ghost" data-dv-step="1" title="Archivo siguiente (tecla ])" ${i === dv.nav.length - 1 ? 'disabled' : ''}>›</button></span>`
@@ -281,11 +283,15 @@ async function dvExpand(key) {
   paintCode();
 }
 
+// Where the open file is in the list: the same path can appear under two commits, so the commit counts too.
+const dvNavIdx = () => dv.nav.findIndex(n => n.path === dv.path && (n.hash || '') === (dv.commit?.hash || ''));
 function dvStep(by) {
-  const i = dv.nav.indexOf(dv.path);
+  const i = dvNavIdx();
   const next = dv.nav[i + by];
   if (i < 0 || !next) return;
-  dv.path = next;
+  dv.path = next.path;
+  dv.base = next.base || '';
+  dv.commit = next.hash ? { repo: next.repo, hash: next.hash } : null;
   dv.tab = 'diff';
   dv.partial = false;
   loadDiff();

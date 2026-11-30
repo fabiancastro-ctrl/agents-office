@@ -2112,7 +2112,12 @@ html.hc .robot.bub-flip .bubble::after{border-top-color:transparent;border-botto
 .chg-f.cm{border-left-color:var(--sky)}
 .chg-f.cm b{display:inline-flex;align-items:center;gap:4px;color:var(--sky)}
 /* Cambios zone (right column) */
-.zc-bar{display:flex;gap:6px;align-items:center}
+.zc-bar{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.chg-modes{margin-bottom:6px}
+.chg-modes b{font-weight:600;color:var(--muted);margin-left:2px}
+.chg-sum{display:block}
+.chg-out summary{cursor:pointer;font-size:11px;color:var(--muted)}
+.chg-out{display:grid;gap:3px}
 .zc-bar input{flex:1;min-width:0;height:var(--ctl-h-sm);background:var(--panel-2);border:1px solid var(--line);border-radius:var(--ctl-r);color:var(--ink);padding:0 8px;font-size:var(--fs-2)}
 .zc-seg{display:inline-flex;border:1px solid var(--line);border-radius:var(--ctl-r);overflow:hidden}
 .zc-seg button{background:transparent;border:0;color:var(--muted);font-size:var(--fs-2);font-weight:600;padding:0 9px;height:var(--ctl-h-sm);cursor:pointer}
