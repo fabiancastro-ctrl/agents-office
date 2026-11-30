@@ -1,5 +1,6 @@
 /* ---------- header menus: «☰ Más» and «⚙ Ajustes» ---------- */
-// «☰ Más» holds what is used now and then (routines, end of day, pins, Claude usage, health); «⚙ Ajustes» is the
+// «☰ Más» holds what is used now and then (routines, end of day, notebook, health); «Para enviar» and «Uso Claude» sit in
+// the header (index.html, .top-c). «⚙ Ajustes» is the
 // settings panel (how the office looks, map options, alerts). Every button keeps its id and its logic; the V key opens
 // Ajustes directly.
 const moreBtn = $('#btn-more'),

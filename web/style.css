@@ -2030,6 +2030,8 @@ a.btn{text-decoration:none;display:inline-flex;align-items:center}
 @media (max-width:1380px){.top{gap:8px 10px}.top-c>.btn{padding-inline:9px}.top-c>.door-chip,.top-c>#btn-dismiss{font-size:var(--fs-2)}.office-name{max-width:200px}}
 @media (max-width:1240px){.tag{font-size:10px;padding-inline:6px}.brand{font-size:var(--fs-3)}.office-name{max-width:150px}}
 @media (max-width:1100px){.stepper>span,#btn-more .lbl{display:none}}
+/* «Para enviar» and «Uso Claude» live in the header: on narrower screens they keep only their icon (and the pins count). */
+@media (max-width:1380px){#btn-pins .lbl,#btn-usage .lbl{display:none}}
 
 /* En una sala, si un robot de afuera te necesita: la sala brilla en rojo y la cabecera dice quién. */
 .r-sala.in-sala.outside-need{animation:outneed 1.6s ease-in-out infinite}
