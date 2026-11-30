@@ -72,6 +72,12 @@ function headActions(d) {
     out.push(
       `<button type="button" class="btn sm" data-act="sumkill" title="${isCold(d) ? 'Lleva más de una hora quieto: la oficina arma el resumen sin tokens, lo guarda y lo despide.' : 'Le pide un super resumen de lo que hacía, lo guarda como documento y lo despide.'}">${icon('note')} Despedir con resumen${isCold(d) ? ' (sin tokens)' : ''}</button>`
     );
+  // Mandar a dormir: also while it works (it goes to sleep when its turn ends, 34-dormir.js).
+  out.push(
+    d.dormirReq || d.dormirPending
+      ? `<button type="button" class="btn sm" disabled title="Ya tiene pedido irse a dormir: escribe su resumen ${d.dormirPending ? 'ahora' : 'al cerrar su turno'}">${icon('sleep')} Se va a dormir…</button>`
+      : `<button type="button" class="btn sm" data-dormir-robot ${d.summaryPending ? 'disabled ' : ''}title="Escribe su resumen, cierra su consola y lo deja en el Dormitorio hasta una hora, tu aviso o que pase algo con un PR o un ticket. Mientras duerme no gasta nada.${d.state === 'done' || d.state === 'input' ? '' : ' Está trabajando: se duerme al cerrar su turno.'}">${icon('sleep')} Mandar a dormir</button>`
+  );
   return out.join('');
 }
 // «⋯» menu of the robot window: everything that is not a main action. A <details>, so it keeps working with morph().
@@ -84,7 +90,6 @@ function robotMenu(d) {
     ${item('data-act="follow"', `${icon('pin')} Seguir en el mapa`, 'Cierra esta ventana y la cámara del mapa sigue a este robot (tecla F, o Mayús + clic en el robot)')}
     ${canCompact(d) ? item('data-act="compact"', `${icon('broom')} Compactar (${d.ctx.pct} %)`, `Contexto al ${d.ctx.pct} %: le manda /compact para resumir su conversación y liberar espacio`) : ''}
     ${d.relevo && !d.relevoPending && canSummary(d) ? item('data-act="seguir-sin-relevo"', 'Seguir así (sin relevo)', 'No vuelve a ofrecer el relevo hasta que el contexto suba 100 k más') : ''}
-    ${item('data-dormir-robot', `${icon('sleep')} Mandar a dormir`, 'Escribe su resumen, cierra su consola y lo deja en el Dormitorio hasta una hora, tu aviso o que pase algo con un PR o un ticket. Mientras duerme no gasta nada.')}
     ${d.files ? item('data-open-changes', `${icon('receipt')} Cambios`, 'Abre el bloque de cambios: los archivos que tocó y cómo están en git') : ''}
     ${salaPicker(d) ? `<label class="pm-sel"><span>Sala</span>${salaPicker(d)}</label>` : ''}
     ${sidePicker(d) ? `<label class="pm-sel"><span>Al lado</span>${sidePicker(d)}</label>` : ''}
