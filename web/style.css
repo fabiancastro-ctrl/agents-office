@@ -2158,11 +2158,14 @@ html.hc .robot.bub-flip .bubble::after{border-top-color:transparent;border-botto
 .dv-md{padding:10px 16px}
 .dv-r{display:grid;grid-template-columns:48px 48px 18px minmax(0,1fr);contain:content}
 .dv-code.side .dv-r{display:none}
-.dv-r code,.dv-sc code{font:inherit;white-space:pre;padding-right:12px}
+.dv-r code,.dv-sc code{font:inherit;white-space:pre;padding:0 12px 0 0;background:transparent;border-radius:0}
 .dv-n{color:color-mix(in srgb,var(--muted) 70%,var(--ink));text-align:right;padding-right:8px;user-select:none}
 .dv-t{text-align:center;user-select:none}
-.dv-r.a,.dv-sc.a{background:color-mix(in srgb,var(--teal) 17%,transparent)}
-.dv-r.d,.dv-sc.d{background:color-mix(in srgb,var(--rose) 17%,transparent)}
+/* Added/removed lines: a soft tint across the whole line, a little stronger on the line numbers. */
+.dv-r.a,.dv-sc.a{background:color-mix(in srgb,var(--teal) 9%,transparent)}
+.dv-r.d,.dv-sc.d{background:color-mix(in srgb,var(--rose) 9%,transparent)}
+.dv-r.a .dv-n,.dv-r.a .dv-t,.dv-sc.a .dv-n{background:color-mix(in srgb,var(--teal) 14%,transparent)}
+.dv-r.d .dv-n,.dv-r.d .dv-t,.dv-sc.d .dv-n{background:color-mix(in srgb,var(--rose) 14%,transparent)}
 .dv-r.a .dv-t{color:var(--teal)}
 .dv-r.d .dv-t{color:var(--rose)}
 .dv-r.x,.dv-sc.x{color:var(--muted);font-style:italic}
