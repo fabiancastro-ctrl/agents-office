@@ -349,8 +349,9 @@ function archPanel(a) {
   const L = lookOf(a.name, null, { look: a.look });
   const when = t => fmtWhen(t);
   return `<div class="ph"><div class="ph-av">${robotHead(COLORS[(a.color || 0) % COLORS.length], L)}</div><div style="min-width:0"><h3>${esc(a.name)} <small class="muted">ya se fue</small></h3>${a.title ? `<div class="rt-title"><b>${icon('pin')} ${esc(a.title)}</b></div>` : ''}${a.note ? `<div class="rt-note"><span>${icon('memo')} ${esc(a.note)}</span></div>` : ''}<div class="sub-h">${esc(a.kind === 'skill' ? a.label : 'Tarea libre · ' + a.label)}</div><div class="origin">${esc(a.origin || '')} · entró ${when(a.startedAt)} · se fue ${when(a.leftAt)}</div></div><button type="button" class="btn sm" data-act="export-arch" title="Guarda su conversación en docs/conversaciones-robots/ (si su transcript sigue en disco, completa; si no, lo que guardó la oficina) con su resumen al final">${icon('down')} Exportar</button><button type="button" class="btn sm" data-act="wake-arch" title="Crea un despertador que retoma esta tarea cuando pase algo (un PR aprobado, un ticket que cambia, una hora)">${icon('clock')} Retomar cuando…</button><button type="button" class="btn sm" data-act="arch-back">← Volver</button></div>
-    <div class="rp-grid"><div class="rp-col"><h4>Conversación <small class="muted">(sin herramientas)</small></h4><div class="log" id="arch-log" data-src="@arch" style="--c:${COLORS[(a.color || 0) % COLORS.length]}">${renderLog(a.log, a.name)}</div></div>
-    <div class="rp-col"><div class="sumbox lg agent" style="--c:${COLORS[(a.color || 0) % COLORS.length]}"><span class="w">${icon('note')} Super resumen · ${a.summaryBy === 'robot' ? 'lo escribió el robot' : 'lo armó la oficina'}</span><span class="lg-acts">${a.summaryPath ? `<button type="button" class="cp-btn" data-docpath="${esc(a.summaryPath)}" title="${esc(a.summaryPath)}">${icon('doc')} Documento</button>` : ''}<button type="button" class="cp-btn cp-msg" data-copy="msg">${icon('clip')} Copiar</button></span><div class="x md-chat">${mdHtml(a.summary || '_Sin resumen._')}</div></div>
+    <div class="rp-grid"><div class="rp-col arch-main"><div class="sumbox lg agent" style="--c:${COLORS[(a.color || 0) % COLORS.length]}"><span class="w">${icon('note')} Super resumen · ${a.summaryBy === 'robot' ? 'lo escribió el robot' : 'lo armó la oficina'}</span><span class="lg-acts">${a.summaryPath ? `<button type="button" class="cp-btn" data-docpath="${esc(a.summaryPath)}" title="${esc(a.summaryPath)}">${icon('doc')} Documento</button>` : ''}<button type="button" class="cp-btn cp-msg" data-copy="msg">${icon('clip')} Copiar</button></span><div class="x md-chat">${mdHtml(a.summary || '_Sin resumen._')}</div></div>
+    </div>
+    <div class="rp-col arch-side"><section class="arch-conv" id="arch-conv" data-open="false"><div class="arch-conv-h"><h4>Conversación <small class="muted">(sin herramientas)</small></h4><button type="button" class="btn sm ghost" id="arch-conv-btn" data-arch-conv aria-expanded="false" aria-controls="arch-log">Ver más</button></div><div class="log" id="arch-log" data-src="@arch" style="--c:${COLORS[(a.color || 0) % COLORS.length]}">${renderLog(a.log, a.name)}</div></section>
     <form class="rehire" id="retake-form" data-arch-id="${esc(a.id)}"><h4>↻ Retomar con este resumen</h4><p class="note">Entra un robot nuevo solo con este resumen (no con toda su conversación). Si necesita más, se lo das tú o lo busca en los documentos y la memoria.</p><textarea id="retake-in" rows="3" placeholder="Qué cambió o qué sigue. Ej.: Ramiro ya respondió: el stock lo maneja el WMS">${esc(a.note ? `Ya llegó lo que esperabas (${a.note}). ` : '')}</textarea>${accountField('retake-account', 'Cuenta', { weekly: true })}<button class="btn primary sm">Retomar</button></form>
     ${
       a.docs.length
@@ -386,6 +387,16 @@ document.addEventListener('click', e => {
   st.jump = { sel: h.dataset.jump, i: +h.dataset.i };
   select(h.dataset.jump);
 });
+// Dismissed-robot window: the old conversation is a collapsed preview; this expands or collapses it.
+function setArchConv(open) {
+  const sec = $('#arch-conv', PANEL);
+  if (!sec) return;
+  sec.dataset.open = String(open);
+  const b = $('#arch-conv-btn', PANEL);
+  b.setAttribute('aria-expanded', String(open));
+  b.textContent = open ? 'Ver menos' : 'Ver más';
+}
+onClick('[data-arch-conv]', b => setArchConv(b.getAttribute('aria-expanded') !== 'true'));
 // Tras abrir la conversación: lleva el mensaje al centro y lo resalta un momento.
 function doJump() {
   const j = st.jump;
@@ -393,6 +404,7 @@ function doJump() {
   st.jump = null;
   const row = PANEL.querySelector(`[data-src] > [data-i="${j.i}"]`);
   if (!row) return;
+  if (row.closest('#arch-conv')) setArchConv(true);
   row.scrollIntoView({ block: 'center' });
   row.classList.add('flash');
   setTimeout(() => row.classList.remove('flash'), 2200);

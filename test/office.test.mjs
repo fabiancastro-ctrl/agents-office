@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import { execFileSync, spawnSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
-import { startOffice, waitFor, sleep, turn } from './helpers.mjs';
+import { startOffice, waitFor, sleep, turn, spawnTracked } from './helpers.mjs';
 
 const FABLE = [{ value: 'claude-fable-5-2[1m]', label: 'Fable', description: 'Fable 5.2 · Most capable' }];
 const libre = (name, text = 'Responde solo: ok') => ({ kind: 'libre', name, text });
@@ -1411,7 +1411,7 @@ test('en espera: una shell de fondo que murió sin aviso (nadie tiene abierta su
   const viva = path.join(dir, 'viva.output'),
     muerta = path.join(dir, 'muerta.output');
   fs.writeFileSync(muerta, '');
-  const { spawn } = await import('node:child_process');
+  const spawn = spawnTracked;
   const p = spawn('sh', ['-c', `exec sleep 60 > '${viva}'`], { stdio: 'ignore' });
   await sleep(300);
   const tu = (id, d) =>
@@ -2139,7 +2139,7 @@ test('barra «te necesitan»: la página trae su contenedor dentro de la cabecer
 
 test('edificio: el resumen de cada piso trae los robots con estado y prioridad, y la página pinta su miniatura', async () => {
   const net = await import('node:net');
-  const { spawn } = await import('node:child_process');
+  const spawn = spawnTracked;
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'office-lobby-'));
   const home = path.join(base, 'home'),
     data = path.join(base, 'datos');
@@ -2189,7 +2189,7 @@ test('edificio: el resumen de cada piso trae los robots con estado y prioridad, 
 
 test('building: the brief list for the office tabs counts «need you» (input or spawn request) and allows CORS only for local pages', async () => {
   const net = await import('node:net');
-  const { spawn } = await import('node:child_process');
+  const spawn = spawnTracked;
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'office-lobby-'));
   const home = path.join(base, 'home');
   const mk = (name, port, robots) => {
@@ -3662,7 +3662,7 @@ test('coordinador: «office coord» asks the same route and confirms a card with
 // The lobby has its own home (AGENT_OFFICE_HOME), so its conversation lands in <home>/edificio/coordinador.json.
 const buildingRig = async () => {
   const net = await import('node:net');
-  const { spawn } = await import('node:child_process');
+  const spawn = spawnTracked;
   const nr = await coordOffice();
   const legacy = await coordOffice();
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'office-lobby-'));
@@ -3914,7 +3914,7 @@ test('building coordinator: «office coord edificio» asks the lobby and confirm
 
 test('building: /o/<office>/ reverse-proxies the office page, the API, uploads and SSE; stopped or unknown offices answer 502', async () => {
   const net = await import('node:net');
-  const { spawn } = await import('node:child_process');
+  const spawn = spawnTracked;
   const o = await startOffice();
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'office-lobby-'));
   const home = path.join(base, 'home');
@@ -3993,6 +3993,7 @@ test('building: /o/<office>/ reverse-proxies the office page, the API, uploads a
     }
   } finally {
     proc.kill();
+    await o.stop();
     fs.rmSync(base, { recursive: true, force: true });
   }
 });

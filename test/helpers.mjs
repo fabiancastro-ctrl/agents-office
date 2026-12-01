@@ -16,14 +16,49 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TMUX_DIR = fs.mkdtempSync('/tmp/ao-tmux-');
 process.env.TMUX_TMPDIR = TMUX_DIR;
 delete process.env.TMUX; // a test run started inside tmux must not talk to that server
-process.on('exit', () => {
-  try {
-    execFileSync('tmux', ['kill-server'], { stdio: 'ignore', env: { ...process.env, TMUX_TMPDIR: TMUX_DIR } });
-  } catch {
-    /* server already gone */
+// The tests must not depend on (or leak into) the account of the session that launches them: a daemon that
+// inherited CLAUDE_CONFIG_DIR would treat it as a non-principal account and a few tests would fail.
+delete process.env.CLAUDE_CONFIG_DIR;
+
+// Every child a test spawns (test offices, building servers) is tracked here so none outlives the run: stop() and
+// the tests' own finally blocks are the normal path; the exit and signal hooks below are the safety net for tests
+// that fail before cleaning up, a runner that exits first (--test-force-exit) or a Ctrl-C / SIGTERM.
+const children = new Set();
+export function track(proc) {
+  children.add(proc);
+  proc.once('exit', () => children.delete(proc));
+  return proc;
+}
+export const spawnTracked = (...args) => track(spawn(...args));
+
+let cleaned = false;
+function cleanup() {
+  if (cleaned) return;
+  cleaned = true;
+  for (const p of children) {
+    try {
+      p.kill('SIGKILL'); // synchronous: nothing may wait in an exit handler
+    } catch {
+      /* already gone */
+    }
+  }
+  // Only the tests' own tmux server, addressed by its explicit socket. Never the default server.
+  const sock = path.join(TMUX_DIR, `tmux-${process.getuid()}`, 'default');
+  if (fs.existsSync(sock)) {
+    try {
+      execFileSync('tmux', ['-S', sock, 'kill-server'], { stdio: 'ignore', env: { ...process.env, TMUX_TMPDIR: TMUX_DIR } });
+    } catch {
+      /* server already gone */
+    }
   }
   fs.rmSync(TMUX_DIR, { recursive: true, force: true });
-});
+}
+process.on('exit', cleanup);
+for (const [sig, code] of [['SIGINT', 130], ['SIGTERM', 143], ['SIGHUP', 129]])
+  process.on(sig, () => {
+    cleanup();
+    process.exit(code);
+  });
 
 export const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -126,7 +161,7 @@ export async function startOffice(opts = {}) {
     ...(opts.maxRobots ? { OFFICE_MAX_ROBOTS: String(opts.maxRobots) } : {}),
     ...opts.env
   };
-  const proc = spawn(process.execPath, [path.join(ROOT, 'daemon/daemon.mjs')], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+  const proc = spawnTracked(process.execPath, [path.join(ROOT, 'daemon/daemon.mjs')], { env, stdio: ['ignore', 'pipe', 'pipe'] });
   let out = '';
   proc.stdout.on('data', d => {
     out += d;
@@ -212,8 +247,13 @@ export async function startOffice(opts = {}) {
       }
     },
     async stop() {
-      proc.kill();
-      await new Promise(r => proc.once('exit', r)).catch(() => {});
+      if (proc.exitCode === null && proc.signalCode === null) {
+        const gone = new Promise(r => proc.once('exit', r));
+        proc.kill();
+        const hard = setTimeout(() => proc.kill('SIGKILL'), 3000); // a daemon stuck on SIGTERM must not outlive the run
+        await gone;
+        clearTimeout(hard);
+      }
       try {
         execFileSync('tmux', ['kill-session', '-t', session], { stdio: 'ignore' });
       } catch {

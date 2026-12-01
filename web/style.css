@@ -1622,6 +1622,14 @@ kbd{font:600 10.5px/1 var(--mono);border:1px solid var(--line);border-bottom-wid
 .dlg-card.split.tall .rp-col>.term{flex:none;height:220px}
 @container dlg (max-width:852px){.dlg-card.tall:not(:has(>.panel>.coord-panel))>.panel{display:grid}.dlg-card.tall .rp-col>.log,.dlg-card.tall .rp-col>.term{flex:none;height:auto;max-height:45dvh}}
 @container dlg (max-width:852px){.dlg-card.tall>.panel>.rp-grid{grid-template-rows:none}.dlg-card.tall .rp-col>.sumbox{flex:none;max-height:45dvh}}
+/* Dismissed-robot window: the old conversation is a small preview (data-open=false) with «Ver más»; expanded it grows up to 70dvh and scrolls alone. */
+.arch-conv{display:grid;gap:8px;min-width:0}
+.arch-conv-h{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.arch-conv-h .btn{flex:none;white-space:nowrap}
+.dlg-card .arch-conv>.log{flex:none;height:auto;min-height:0;max-height:120px;overflow:hidden}
+.dlg-card .arch-conv[data-open=true]>.log{max-height:70dvh;overflow:auto}
+.dlg-card.tall .rp-col.arch-side{overflow:auto}
+
 /* Robot window, right column in tabs (rpTabs, 13-encargos.js): the open pane takes the free height and scrolls alone. */
 .rp-tabs{display:flex;flex-wrap:wrap;gap:4px;border-bottom:1px solid var(--line);padding-bottom:6px}
 .rp-tab{display:inline-flex;align-items:center;gap:5px;min-height:28px;padding:0 10px;background:transparent;border:1px solid var(--line);border-radius:var(--ctl-r);color:var(--muted);font-size:var(--fs-2);font-weight:600;cursor:pointer}

@@ -528,7 +528,6 @@ function parseClaudeStatus(text, account = '') {
       /* the local copy is already saved */
     }
     broadcast({ type: 'config', config: configView() });
-    warnAccount(key, q);
     onUsageReading(key, { weekPct: ends.weekPct, sessionPct }); // forgets stale «sin cuota» notices, moves the active account
   }
   const start = clean.findIndex(l => /^What's contributing/.test(l));
@@ -629,6 +628,10 @@ function readOne(id, refresh) {
 async function claudeStatus(refresh) {
   const accs = accounts();
   const done = await Promise.allSettled(accs.map(a => readOne(a.id === PRINCIPAL ? '' : a.id, refresh)));
+  // Warn only once every account of this round is saved: the readings arrive in any order, and the notice names the
+  // freest OTHER account, which it cannot do while that one is still unread.
+  const saved = quotaReadings(readConfig().quotaAcc);
+  for (const a of accs) if (saved[a.id]) warnAccount(a.id, saved[a.id]);
   const list = accs.map((a, i) => {
     const r = done[i];
     const data = r.status === 'fulfilled' ? r.value : statusCache.get(a.id === PRINCIPAL ? '' : a.id) || null;
