@@ -38,6 +38,7 @@ function openCoffeeMenu() {
     });
     coffeeMenu.el.addEventListener('keydown', e => {
       if (e.key === 'Escape') {
+        e.preventDefault();
         e.stopPropagation();
         closeCoffeeMenu();
         $('#bcoffee').focus();

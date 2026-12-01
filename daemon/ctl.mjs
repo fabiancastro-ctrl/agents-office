@@ -20,7 +20,8 @@ const USAGE = `Uso:
   node daemon/ctl.mjs say <robot> "<mensaje>"
   node daemon/ctl.mjs approve <robot> | reject <robot>  (permiso pedido en su consola)
   node daemon/ctl.mjs pane <robot>
-  node daemon/ctl.mjs kill <robot>`;
+  node daemon/ctl.mjs kill <robot>
+  node daemon/ctl.mjs coord "<pregunta>"                (le pregunta al coordinador; sus órdenes se confirman en la oficina)`;
 
 switch (cmd) {
   case 'skill':
@@ -45,6 +46,9 @@ switch (cmd) {
   }
   case 'kill':
     await call('DELETE', `/api/robots/${arg}`);
+    break;
+  case 'coord':
+    await call('POST', '/api/coordinador/mensaje', { text: [arg, ...rest].join(' ') });
     break;
   default:
     console.log(USAGE);

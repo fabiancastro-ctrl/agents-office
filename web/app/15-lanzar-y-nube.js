@@ -13,6 +13,7 @@ function fillJob(req) {
   set('job-mode', req.permissionMode);
   set('job-title', req.title);
   set('job-model', req.modelPick);
+  set('job-effort', req.effortPick);
   set('job-account', req.account);
   set('job-name', '');
   const art = $('#job-artifact', PANEL);
@@ -50,6 +51,7 @@ PANEL.addEventListener('click', async e => {
       text: $('#job-text').value,
       permissionMode: $('#job-mode').value,
       modelPick: $('#job-model').value,
+      effortPick: $('#job-effort').value,
       account: $('#job-account')?.value || '',
       title: $('#job-title').value
     });

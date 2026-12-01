@@ -15,6 +15,7 @@ import {
   listNotes,
   listProposals,
   notePath,
+  ORIGIN_DISMISSAL,
   propose,
   readReads,
   readSynonyms,
@@ -85,7 +86,9 @@ async function cuadernoApi(req, res, url, parts) {
     if (req.method === 'GET' && !sub) {
       const q = url.searchParams.get('q') || '';
       const all = listNotes();
-      const found = search(all, q, undefined, readSynonyms());
+      // Room notes: a robot sees (first) those of its own room; `?sala=<id>` asks for a room explicitly.
+      const sala = url.searchParams.get('sala') || robots.get(url.searchParams.get('robot') || '')?.place?.sala || '';
+      const found = search(all, q, undefined, readSynonyms(), sala);
       const ids = found.map(x => x.id);
       const results = found.map(n => ({ ...n, verTambien: linkedTitles(n, all, ids) }));
       countRead(url, ids);
@@ -113,11 +116,21 @@ async function cuadernoApi(req, res, url, parts) {
     if (req.method === 'POST' && sub === 'propuestas' && !id) {
       const b = await readBody(req);
       const robot = String(b.robot || '').trim();
+      // A robot being dismissed with its summary (not a relevo or a sleep) proposes «al despedirse».
+      const dying = robots.get(robot);
+      const farewell = !!dying?.summaryPending && !dying.relevoPending && !dying.dormirPending;
       try {
+        // «sala» alone means the room the robot is in.
+        let alcance = String(b.alcance || '').trim();
+        if (alcance === 'sala') {
+          if (!dying?.place?.sala) throw new Error('No estás en una sala: usa «oficina» o «sala:<id>».');
+          alcance = `sala:${dying.place.sala}`;
+        }
         const r = propose({
           titulo: b.titulo,
           tema: b.tema,
-          alcance: b.alcance,
+          alcance,
+          origen: farewell ? ORIGIN_DISMISSAL : '',
           autor: robot ? `robot ${robot}` : 'robot',
           hecho: b.hecho,
           porque: b.porque,

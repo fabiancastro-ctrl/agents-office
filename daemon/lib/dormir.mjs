@@ -321,4 +321,4 @@ async function dormirApi(req, res, url, parts) {
   return false;
 }
 
-export { dormirApi, dormirAsk, dormirAtTurnEnd, dormirSala, finishDormir, requestDormir, despertar, tick as dormirTick, emitDormidos };
+export { condFrom, dormirApi, dormirAsk, dormirAtTurnEnd, dormirSala, finishDormir, requestDormir, despertar, tick as dormirTick, emitDormidos };

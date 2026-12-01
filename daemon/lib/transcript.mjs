@@ -119,7 +119,10 @@ function onTranscript(r, e) {
       r.msgUsage.set(e.message.id, e.message.usage);
       r.ctxPost = null;
     }
-    if (e.message.model && e.message.model !== '<synthetic>') r.model = e.message.model;
+    if (e.message.model && e.message.model !== '<synthetic>') {
+      r.model = e.message.model;
+      if (r.born && !r.born.seen) r.born.seen = r.model; // the model it really started on
+    }
     for (const c of e.message.content || []) {
       // Tareas de fondo (shell, Monitor, despertador, cron): quedan anotadas aunque se hayan lanzado antes de reiniciar.
       if (c.type === 'tool_use') addBg(r, c.id, c.name, c.input, Date.parse(e.timestamp) || Date.now());

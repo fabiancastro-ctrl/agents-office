@@ -246,6 +246,7 @@ function archiveRobot(r, reason, robotSummary, by = 'robot') {
     permissionMode: r.permissionMode || '',
     tools: r.tools || [],
     modelPick: r.modelPick || '',
+    effortPick: r.effortPick || '',
     account: r.account || '',
     request: r.request || null,
     transcript: r.transcript || null,
@@ -320,6 +321,7 @@ async function retake(id, text, account = '') {
     look: a.look,
     tools: a.tools,
     modelPick: a.modelPick,
+    effortPick: a.effortPick,
     account,
     origin: `Retoma la tarea de ${a.name} con su resumen (se había ido el ${new Date(a.leftAt).toLocaleString('es')})`
   });

@@ -65,8 +65,8 @@ function salasPaneHtml() {
   return `${rows || '<p class="rc-empty">Sin salas. Crea una por épica de Jira.</p>'}<button type="button" class="btn sm ghost" data-col-new="salas">+ Nueva sala</button>`;
 }
 function rutinasPaneHtml() {
-  const rows = [...st.routines]
-    .sort((a, b) => routineRank(a) - routineRank(b))
+  const rows = st.routines
+    .toSorted((a, b) => routineRank(a) - routineRank(b))
     .map(
       rt =>
         `<div class="rt-row${rt.paused ? ' paused' : ''}${routineNeeds(rt) ? ' bad' : ''}" data-rt-go="${esc(rt.id)}" role="button" tabindex="0" title="Abrir la rutina"><div class="ring ${rt.paused ? 'paused' : ''} ${rt.running ? 'running' : ''}" data-ring="${esc(rt.id)}"></div><b class="rr-n">${esc(rt.name)}</b><small data-next="${esc(rt.id)}"></small></div>`

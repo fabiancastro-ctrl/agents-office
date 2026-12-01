@@ -24,16 +24,28 @@ const spendChip = d =>
     ? `<span class="rc-spend${d.spend.hot ? ' hot' : ''}" title="Gasto: ${esc(spendText(d))}. Es su parte de lo que gastó la oficina, no del límite de tu suscripción.">${d.spend.hot ? `${icon('flame')} ` : ''}${d.spend.pct} % sem.</span>`
     : '';
 const runningSubs = d => d.subs.filter(s => s.status !== 'done').length;
-const prefGet = (k, def) => {
+// Browser settings live in localStorage under `office.<key>`. Under the building every office shares one origin, hence one
+// localStorage, so each key is either shared on purpose or namespaced per office:
+//  - SHARED (the point of one origin: set it once, every office follows). How the page looks and behaves for you, nothing
+//    tied to an office's robots or data: theme, hd, compact, cables, mapView, salaAnim, toolMode, chgMode, diffSide,
+//    doneOpen, inboxGroup, inboxTemp, notify, sound, fz2 (Aa zoom), hc (contrast), light (calm mode), docPlain, season,
+//    colTab (which tab of the right column).
+//  - PER OFFICE (pass perOffice = true; stored as `office.<key>@<office>` under the building): anything that refers to that
+//    office's own data, so two offices would clobber or misread each other: repoFilter (repos of its workspace), repotSeen
+//    (its quota renewal already celebrated), inboxOpen.<mode> (open groups, keyed by that office's robots and documents).
+// Standalone (own port) there is one office per origin and the keys stay exactly as they were (no suffix).
+// The map style is NOT a browser setting: it is saved by the daemon (POST /api/config), per office.
+const prefKey = (k, perOffice) => 'office.' + k + (perOffice && IN_BUILDING ? '@' + OFFICE_KEY : '');
+const prefGet = (k, def, perOffice = false) => {
   try {
-    return localStorage.getItem('office.' + k) ?? def;
+    return localStorage.getItem(prefKey(k, perOffice)) ?? def;
   } catch {
     return def;
   }
 };
-const prefSet = (k, v) => {
+const prefSet = (k, v, perOffice = false) => {
   try {
-    localStorage.setItem('office.' + k, v);
+    localStorage.setItem(prefKey(k, perOffice), v);
   } catch {
     /* sin almacenamiento */
   }
@@ -41,13 +53,7 @@ const prefSet = (k, v) => {
 const cardUi = {
   hl: null,
   reply: {},
-  repo: (() => {
-    try {
-      return localStorage.getItem('office.repoFilter') || '';
-    } catch {
-      return '';
-    }
-  })()
+  repo: prefGet('repoFilter', '', true)
 };
 let cardsRaf = 0;
 // Mini mapa (solo en vista compacta): una tira con los escritorios y quién está en cada uno, con el color de su
@@ -55,7 +61,7 @@ let cardsRaf = 0;
 function renderMini() {
   const box = $('#minimap');
   if (!document.body.classList.contains('compact')) {
-    if (box.innerHTML) box.innerHTML = '';
+    if (box.firstChild) box.replaceChildren();
     return;
   }
   const at = new Map(),
@@ -70,7 +76,10 @@ function renderMini() {
       ? `<button type="button" class="mm-c mm-${d.state}${urgency(d) ? ` urg-${urgency(d)}` : ''}${st.selected === d.name ? ' sel' : ''}" data-mini="${esc(d.name)}" style="--c:${COLORS[d.color % COLORS.length]}" title="${esc(`${d.name} · ${stateLabel(d)}${titleOf(d) ? ' · ' + titleOf(d) : ''}`)}">${robotHead(COLORS[d.color % COLORS.length], lookOf(d.name, d.place, d))}<span>${esc(d.name)}</span></button>`
       : `<span class="mm-c mm-free" title="Escritorio ${String(i + 1).padStart(2, '0')} libre"><i>${String(i + 1).padStart(2, '0')}</i></span>`;
   const n = Math.max(deskEls.length, ...[...at.keys()].map(i => i + 1), 1);
-  const html = `<span class="mm-h">Escritorios</span><div class="mm-row">${Array.from({ length: n }, (_, i) => cell(at.get(i), i)).join('')}</div>${rooms.length ? `<span class="mm-h">Rutinas y salas</span><div class="mm-row">${rooms.map(d => cell(d)).join('')}</div>` : ''}`;
+  const coordBusy = !!st.coord?.busy;
+  // The Coordinator lives on the map, which compact view hides: it gets its own chip so it never gets lost.
+  const coord = `<span class="mm-h">Coordinador</span><div class="mm-row"><button type="button" class="mm-c mm-coord${coordBusy ? ' mm-working' : ''}${st.selected === '@coord' ? ' sel' : ''}" data-mini-coord title="${coordBusy ? 'Coordinador: pensando…' : 'Coordinador: pregúntale por la oficina o pídele algo'}">${coordSVG()}${coordBusy ? 'pensando…' : 'Coordinador'}</button></div>`;
+  const html = `${coord}<span class="mm-h">Escritorios</span><div class="mm-row">${Array.from({ length: n }, (_, i) => cell(at.get(i), i)).join('')}</div>${rooms.length ? `<span class="mm-h">Rutinas y salas</span><div class="mm-row">${rooms.map(d => cell(d)).join('')}</div>` : ''}`;
   if (box._html !== html) {
     box._html = html;
     box.innerHTML = html;
@@ -79,6 +88,7 @@ function renderMini() {
 $('#minimap').addEventListener('click', e => {
   const b = e.target.closest('[data-mini]');
   if (b) select(b.dataset.mini);
+  else if (e.target.closest('[data-mini-coord]')) select('@coord');
 });
 
 function scheduleCards() {
@@ -111,7 +121,7 @@ st.inboxTemp = prefGet('inboxTemp', '0') === '1';
 st.inboxGroup = prefGet('inboxGroup', 'robot');
 const notif = { on: prefGet('notify', '0') === '1', known: null, ctx: null, base: document.title };
 // Tabs of the other offices (web/app/35-oficinas.js): list from the building, pending rings, how many need you out there.
-const tabs = { list: null, ok: false, prev: null, pinging: new Set(), otherNeed: 0, menuOpen: false, html: '' };
+const tabs = { list: null, ok: false, prev: null, pinging: new Set(), otherNeed: 0, html: '' };
 const alertOf = d =>
   d.consoleLost
     ? 'lost'
@@ -530,11 +540,7 @@ CARDS.addEventListener(
     if (!f) return;
     e.stopPropagation();
     cardUi.repo = cardUi.repo === f.dataset.repoFilter ? '' : f.dataset.repoFilter;
-    try {
-      localStorage.setItem('office.repoFilter', cardUi.repo);
-    } catch {
-      /* sin almacenamiento */
-    }
+    prefSet('repoFilter', cardUi.repo, true);
     renderCards();
   },
   true

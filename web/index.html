@@ -7,9 +7,9 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;700&family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap">
-<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="style.css">
 <link rel="icon" id="favicon" href="data:,">
-<script>if (/[?&]desde=/.test(location.search)) document.documentElement.classList.add('desde')</script>
+<script>try { if (localStorage.getItem('office.theme') === 'light') document.documentElement.dataset.theme = 'light' } catch {}</script>
 </head>
 <body>
 <!-- Icon sprite: 16 px grid, uniform stroke, currentColor. Use it with icon('name') from web/app/01-base.js. -->
@@ -80,8 +80,8 @@
       <button class="btn sm" id="cap-up" aria-label="Subir tope de robots">+</button>
     </div>
     <div class="more-wrap">
-      <button class="btn" id="btn-more" type="button" aria-expanded="false" aria-controls="more-menu" title="Más: rutinas, cierre del día, cuaderno, salud y ajustes"><svg class="ic" aria-hidden="true"><use href="#i-menu"/></svg> <span class="lbl">Más</span></button>
-      <div class="more-menu" id="more-menu" role="menu" aria-label="Más opciones" hidden>
+      <button class="btn" id="btn-more" type="button" popovertarget="more-menu" aria-expanded="false" aria-controls="more-menu" title="Más: rutinas, cierre del día, cuaderno, salud y ajustes"><svg class="ic" aria-hidden="true"><use href="#i-menu"/></svg> <span class="lbl">Más</span></button>
+      <div class="more-menu" id="more-menu" popover="auto" data-anchor="#btn-more" role="menu" aria-label="Más opciones">
         <button class="mi" id="btn-routine" type="button" role="menuitem">Rutinas</button>
         <button class="mi" id="btn-cierre" type="button" role="menuitem" title="Cierre del día: lo que queda abierto (quién te espera, quién terminó, salas, bandeja) para dejar todo en orden"><svg class="ic" aria-hidden="true"><use href="#i-moon"/></svg> Cierre</button>
         <button class="mi" id="btn-cuaderno" type="button" role="menuitem" title="Cuaderno: las notas que comparten los robots de esta oficina y las que proponen para que las apruebes"><svg class="ic" aria-hidden="true"><use href="#i-notebook"/></svg> Cuaderno <b class="cnt" id="cuad-n" hidden></b></button>
@@ -91,7 +91,7 @@
         <button class="mi-sub" id="ws-chip" type="button"></button>
         <button class="mi" id="btn-vista" type="button" role="menuitem" aria-expanded="false" aria-controls="vista-menu" title="Cómo se ve la oficina: estilo, tema, tamaño del texto, contraste, HD, 2.5D, compacta, avisos y sonido (tecla V)"><svg class="ic" aria-hidden="true"><use href="#i-gear"/></svg> Ajustes <kbd>V</kbd></button>
       </div>
-      <div class="vista-menu" id="vista-menu" role="group" aria-label="Ajustes" hidden>
+      <div class="vista-menu" id="vista-menu" popover="auto" data-anchor="#btn-more" role="group" aria-label="Ajustes">
       <h5 class="vm-h">Apariencia</h5>
       <div class="vm-row"><span>Tema de la página</span><button class="sw" id="btn-theme" type="button" aria-pressed="true" aria-label="Tema oscuro" data-on="Oscuro" data-off="Claro" title="Alterna tema claro y oscuro (el mapa sigue de noche)"></button></div>
       <div class="vm-row"><span>Estilo del mapa</span><select class="mt-sel" id="map-theme" title="Estilo de esta oficina: se guarda en la oficina, así se ve igual en cualquier navegador" aria-label="Estilo de la oficina"><option value="moderna">Moderna</option><option value="garaje">Garaje</option><option value="nave">Nave</option><option value="biblioteca">Biblioteca</option><option value="cafeteria">Cafetería</option><option value="bosque">Bosque</option><option value="playa">Playa</option><option value="nieve">Nieve</option><option value="dojo">Dojo</option><option value="arcade">Arcade</option></select></div>
@@ -145,7 +145,7 @@
       </div>
       <div class="inbox" id="inbox" data-room="inbox"><b id="inbox-n">0</b></div>
       <div class="alarm" id="alarm" data-room="inbox" hidden title="Hay un review con hallazgos críticos sin ver en tu bandeja"><i></i></div>
-      <div class="me" id="me"></div>
+      <div class="coord-bot" id="coord-bot" role="button" tabindex="0" aria-label="Coordinador: abrir su ventana"></div>
       <div class="door"></div>
       <div class="win"></div><div class="win"></div><div class="win"></div>
       <div class="deco coffee"></div>
@@ -176,27 +176,27 @@
   </aside>
 </div>
 
-<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+<div class="toast" id="toast" popover="manual" role="status" aria-live="polite" hidden></div>
 
-<div class="dialog" id="dialog" hidden>
-  <div class="dlg-card" id="dlg-card" role="dialog" aria-modal="true">
+<dialog class="dialog" id="dialog">
+  <div class="dlg-card" id="dlg-card" tabindex="-1" autofocus>
     <button class="dlg-close" id="dlg-close" aria-label="Cerrar">✕</button>
     <div class="panel" id="panel" aria-live="polite"></div>
   </div>
-</div>
+</dialog>
 
-<div class="modal" id="modal" hidden>
-  <div class="card" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+<dialog class="modal" id="modal" aria-labelledby="modal-title">
+  <div class="card">
     <div class="mh"><b id="modal-title"></b><div class="row"><button id="modal-fmt" hidden>Texto plano</button><button id="modal-reveal">Mostrar en Finder</button><button id="modal-close">Cerrar</button></div></div>
     <pre id="modal-body"></pre>
     <div id="modal-md" class="md" hidden></div>
   </div>
-</div>
+</dialog>
 
 <datalist id="skills-list"></datalist>
-<script src="/vendor/marked.min.js"></script>
-<script src="/vendor/purify.min.js"></script>
-<script src="/robot-art.js"></script>
-<script src="/app.js"></script>
+<script src="vendor/marked.min.js"></script>
+<script src="vendor/purify.min.js"></script>
+<script src="robot-art.js"></script>
+<script src="app.js"></script>
 </body>
 </html>

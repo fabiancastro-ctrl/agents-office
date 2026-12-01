@@ -57,7 +57,13 @@ function setupPanel() {
               ),
               i.trusted
                 ? ok(true, 'Claude Code ya confía en esta carpeta')
-                : `<li class="warn">! Claude Code todavía no confía en esta carpeta: los robots se quedarían en esa pregunta. Ábrela una vez en la terminal, acepta y sal con <code>/exit</code>:<pre class="term">cd "${esc(i.path)}" && claude</pre></li>`
+                : `<li class="warn">! Claude Code todavía no confía en esta carpeta: los robots se quedarían en esa pregunta. Ábrela una vez en la terminal, acepta y sal con <code>/exit</code>:<pre class="term">cd "${esc(i.path)}" && claude</pre></li>`,
+              // Every extra account keeps its own trusted folders: a robot sent there would stall on the same question.
+              ...(i.accountsTrust || []).map(a =>
+                a.trusted
+                  ? ok(true, `La cuenta «${esc(a.nombre)}» también confía en esta carpeta`)
+                  : `<li class="warn">! La cuenta «${esc(a.nombre)}» todavía no confía en esta carpeta: un robot que pase a esa cuenta se quedaría en esa pregunta. Ábrela una vez con esa cuenta, acepta y sal con <code>/exit</code>:<pre class="term">cd "${esc(i.path)}" && CLAUDE_CONFIG_DIR="${esc(a.dir)}" claude</pre></li>`
+              )
             ].join('');
   }
   const locked = s.fromEnv

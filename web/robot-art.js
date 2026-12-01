@@ -319,3 +319,38 @@ function suggestTitle(req) {
   const extra = refs.filter(r => !t.includes(r.replace(/^PR #/, ''))).join(' ');
   return cut(t, extra ? 58 - extra.length : 60) + (extra ? ` · ${extra}` : '');
 }
+
+// The Coordinator of the office sits in your chair at «Tu escritorio». Typing is the same `t-bash` class the robots use.
+// The Coordinator has its own figure so it reads apart from every robot at a glance: a round dome head with a visor
+// band, a short antenna, headset and microphone, a slate-blue body with an amber tie. It keeps the arm/leg/head groups
+// so the shared animations (typing while it thinks) still apply.
+const COORD_C = '#6f86c9';
+// The Coordinator of the building (reception of the lobby page) is the same figure in gold, with a captain hat
+// instead of the antenna: pass `COORD_GOLD`.
+const COORD_GOLD = { head: '#e0b04a', body: '#9c7626', tie: '#2b3445', hat: true };
+const CAPTAIN_HAT = `<path d="M8.4 7.4Q7.6 .4 20 .4t11.6 7z" fill="#f4f2ea" ${OUT}/>
+      <rect x="10" y="6.2" width="20" height="3" rx="1" fill="#1b2333"/>
+      <path d="M10.6 9h18.8q-2 2.4-9.4 2.4T10.6 9z" fill="#1b2333" ${OUT}/>
+      <circle cx="20" cy="4" r="1.7" fill="#f3b74f" ${OUT}/><path d="M17 4.2h-2.4M23 4.2h2.4" stroke="#f3b74f" stroke-width="1" stroke-linecap="round"/>`;
+function coordSVG(tone = { head: COORD_C, body: '#4a5d8a', tie: '#f3b74f' }) {
+  return `<svg viewBox="0 0 40 48" aria-hidden="true">
+    <g class="legs">${leg('leg-l', 13)}${leg('leg-r', 22)}</g>
+    ${arm('arm-l', 4, tone.head)}
+    <rect x="16.5" y="22.6" width="7" height="4.4" rx="1.2" fill="#3a4558"/>
+    <rect x="10" y="26" width="20" height="14" rx="6" fill="${tone.body}" ${OUT}/>
+    <path d="M16 26.2l4 3.2 4-3.2" fill="none" stroke="#e8edf4" stroke-width="1.1" stroke-linejoin="round"/>
+    <path d="M20 29.2l-1.6 1.6 1.6 7 1.6-7z" fill="${tone.tie}" ${OUT}/>
+    ${arm('arm-r', 31, tone.head)}
+    <g class="head">
+      ${tone.hat ? '' : `<path d="M20 3.2v-2.4" stroke="#8b98ad" stroke-width="1.2" stroke-linecap="round"/><circle cx="20" cy="0.8" r="1.6" fill="#f3b74f" ${OUT}/>`}
+      <circle cx="20" cy="14" r="10.6" fill="${tone.head}" ${OUT}/>
+      <path d="M12.4 8.6a10.6 10.6 0 0 1 9.4-5.1" fill="none" stroke="#fff" stroke-width="1.1" stroke-linecap="round" opacity=".35"/>
+      <rect x="11" y="11.4" width="18" height="6.4" rx="3.2" fill="#1b2333" ${OUT}/>
+      <circle cx="16.4" cy="14.6" r="1.5" fill="#f3b74f"/><circle cx="23.6" cy="14.6" r="1.5" fill="#f3b74f"/>
+      <path d="M9 14.5q0-11 11-11t11 11" fill="none" stroke="#2b3445" stroke-width="1.6" stroke-linecap="round"/>
+      <rect x="6.6" y="11.6" width="3.6" height="6.6" rx="1.6" fill="#2b3445"/><rect x="29.8" y="11.6" width="3.6" height="6.6" rx="1.6" fill="#2b3445"/>
+      <path d="M31.6 18q0 4.6-6 5.2" fill="none" stroke="#2b3445" stroke-width="1" stroke-linecap="round"/><circle cx="25.2" cy="23.2" r="1.3" fill="#ef7f8a"/>
+      ${tone.hat ? CAPTAIN_HAT : ''}
+    </g>
+  </svg>`;
+}

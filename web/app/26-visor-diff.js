@@ -136,8 +136,10 @@ function dvBar() {
 }
 
 function dvIndex() {
-  if (!(dv.commit && !dv.path) || !dv.data) return '';
-  return `<div class="dv-idx">${dv.data.files.map((f, i) => `<button type="button" class="chg-f m" data-dv-jump="${i}"><b>${esc(f.rel.split('/').pop())}</b><span class="chg-dir">${esc(f.rel.includes('/') ? f.rel.slice(0, f.rel.lastIndexOf('/')) : '')}</span><span class="chg-n">${dvNums(f.add, f.del)}</span></button>`).join('')}</div>`;
+  // Each file already has its own sticky header in the diff, so the index is only a folded jump list for 2+ files.
+  if (!(dv.commit && !dv.path) || !dv.data || dv.data.files.length < 2) return '';
+  const n = dv.data.files.length;
+  return `<details class="dv-idx"><summary>${icon('down')} Ir a un archivo (${n})</summary><div>${dv.data.files.map((f, i) => `<button type="button" class="chg-f m" data-dv-jump="${i}"><b>${esc(f.rel.split('/').pop())}</b><span class="chg-dir">${esc(f.rel.includes('/') ? f.rel.slice(0, f.rel.lastIndexOf('/')) : '')}</span><span class="chg-n">${dvNums(f.add, f.del)}</span></button>`).join('')}</div></details>`;
 }
 
 /* ---- rows: every row is one string, so a long diff can be painted in blocks ---- */

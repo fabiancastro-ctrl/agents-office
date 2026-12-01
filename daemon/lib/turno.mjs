@@ -5,12 +5,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { inbox, now, replaceList, robots, ROOT, RUNS, saveJson, trunc, WORKSPACE } from './base.mjs';
 import { normAccountInput } from './cuentas.mjs';
+import { normEffort, normModelAny, normModelFor } from './modelos.mjs';
 import { broadcast, bumpStats, emit, view } from './estado.mjs';
 import { log, saveState, setState } from './persistencia.mjs';
 import { maybeFlush, pendingResults, reportToParent } from './equipo.mjs';
 import { removeRobot } from './consola.mjs';
 import { checkRelevo, finishRelevo } from './relevo.mjs';
 import { dormirAtTurnEnd, finishDormir } from './dormir.mjs';
+import { applyQueuedLive } from './modelo-vivo.mjs';
 import { emitSalas, postThread, salas, saveSalas } from './salas.mjs';
 import { readBody, send } from './http.mjs';
 import { bgList } from './hooks.mjs';
@@ -21,6 +23,11 @@ const SUMMARY_ASK =
   '[Oficina] Te vamos a despedir. Responde SOLO con un super resumen en Markdown (máximo 25 líneas) para que otro robot, ' +
   'sin tu contexto, pueda retomar la tarea: objetivo, qué hiciste, en qué quedaste, qué falta, qué estabas esperando (de quién o de qué), ' +
   'y repos, ramas, PRs, archivos y documentos clave con su ruta. Sin saludos ni preguntas. No uses herramientas.';
+// The same request for an ACTIVE robot dismissed with its summary: one added paragraph asks for 0 to 2 notebook proposals in
+// this same turn (no extra turn, and it is paid on every such dismissal, so it stays short). Cold robots get SUMMARY_ASK.
+const SUMMARY_ASK_NOTES =
+  SUMMARY_ASK.replace(' No uses herramientas.', '') +
+  ` Antes, solo si aprendiste algo que sirva a otros robots (no el estado de la tarea ni secretos), propón de 0 a 2 notas con \`${path.join(ROOT, 'bin', 'office')} memoria proponer\` (cómo: ${path.join(ROOT, 'daemon', 'memoria-robots.md')}); ese comando es lo único que puedes usar.`;
 function finishTurn(r, lastMessage) {
   if (lastMessage) r.bubble = trunc(lastMessage, 140);
   if (r.relevoPending && r.pendingSubs <= 0 && String(lastMessage ?? '').trim()) {
@@ -64,6 +71,7 @@ function finishTurn(r, lastMessage) {
     setState(r, 'input');
     checkRelevo(r);
     emit(r);
+    applyQueuedLive(r);
     return;
   }
   // Ningún robot se va solo: queda con el cartel LISTO y su conversación hasta que lo des de baja.
@@ -73,6 +81,7 @@ function finishTurn(r, lastMessage) {
   setState(r, 'done');
   checkRelevo(r); // con mucho contexto, ofrece el relevo
   emit(r);
+  applyQueuedLive(r); // a model/effort change asked while it worked (modelo-vivo.mjs)
   if (quietRoutine(r)) setTimeout(() => noChangeLeave(r, lastMessage), NO_CHANGE_GRACE_MS);
   // Cerró su turno: si le guardé resultados de sus hijos mientras trabajaba, le llegan ahora, todos juntos.
   if (pendingResults.has(r.name)) setTimeout(() => maybeFlush(r.name), 1500);
@@ -177,6 +186,7 @@ function requestOf(r) {
         text: '',
         permissionMode: r.permissionMode || '',
         modelPick: r.modelPick || '',
+        effortPick: r.effortPick || '',
         account: r.account || ''
       }
     : {
@@ -186,6 +196,7 @@ function requestOf(r) {
         text: p,
         permissionMode: r.permissionMode || '',
         modelPick: r.modelPick || '',
+        effortPick: r.effortPick || '',
         account: r.account || ''
       };
 }
@@ -244,24 +255,37 @@ const normTools = list => [
   ...new Set((Array.isArray(list) ? list : []).map(t => String(t).trim().toLowerCase()).filter(t => KNOWN_TOOLS.includes(t)))
 ];
 // Per-robot model choice (r.modelPick; r.model is the model SEEN in the transcript). '' = whatever Claude Code is set to.
-const MODEL_PICKS = ['opus', 'sonnet', 'haiku'];
-const normModel = v => {
-  const m = String(v ?? '')
-    .trim()
-    .toLowerCase();
-  return MODEL_PICKS.includes(m) ? m : '';
+// With an account the model must be on that account's list; without one, on any registered account's list.
+const normModel = (v, account) => (account === undefined ? normModelAny(v) : normModelFor(v, account));
+// Birth data of a robot ({ ai, account, model, effort, seen?, at }): what it was launched with. A relay passes the old one on
+// (`inherited`) so it is not overwritten; anything that is not a plain birth record falls back to `fresh`.
+const AIS = ['claude', 'gemini'];
+const bornOf = (inherited, fresh) => {
+  const b = inherited && typeof inherited === 'object' ? inherited : null;
+  if (!b) return fresh;
+  const str = (v, n) => String(v ?? '').slice(0, n);
+  return {
+    ai: AIS.includes(b.ai) ? b.ai : 'claude',
+    account: str(b.account, 20),
+    model: str(b.model, 80),
+    effort: normEffort(b.effort),
+    ...(b.seen ? { seen: str(b.seen, 80) } : {}),
+    at: Number.isFinite(b.at) ? b.at : fresh.at
+  };
 };
 // Launch flags for one robot: the shared disallowed list, minus the Artifact tools when the robot has "artifact",
-// plus --model when the robot has a model choice.
+// plus --model and --effort when the robot has those choices.
 // Every launch/relaunch path (new, revive, relay, retake) must build its flags through this function.
 function robotFlags(r) {
   let list = ROBOT_DISALLOWED.split(',')
     .map(s => s.trim())
     .filter(Boolean);
   if (normTools(r?.tools).includes('artifact')) list = list.filter(t => !ARTIFACT_TOOLS.has(t));
-  const pick = normModel(r?.modelPick);
+  const pick = normModel(r?.modelPick, r?.account);
+  const effort = normEffort(r?.effortPick);
   return [
     ...(pick ? ['--model', pick] : []),
+    ...(effort ? ['--effort', effort] : []),
     ...(list.length ? [`--disallowedTools=${list.join(',')}`] : []),
     ...(process.env.OFFICE_ROBOT_STRICT_MCP === '1' ? ['--strict-mcp-config'] : [])
   ];
@@ -364,6 +388,7 @@ async function frecuentesApi(req, res, url, parts) {
       text: kind === 'libre' ? String(b.text || '') : '',
       permissionMode: b.permissionMode || '',
       modelPick: normModel(b.modelPick),
+      effortPick: normEffort(b.effortPick),
       account: normAccountInput(b.account),
       title: cleanTitle(b.title)
     };
@@ -433,6 +458,8 @@ export {
   pins,
   requestOf,
   normTools,
+  bornOf,
+  normEffort,
   normModel,
   robotFlags,
   robotHints,
@@ -440,5 +467,6 @@ export {
   savePins,
   sumDir,
   SUMMARY_ASK,
+  SUMMARY_ASK_NOTES,
   trackDoc
 };

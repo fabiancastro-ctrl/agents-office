@@ -12,6 +12,7 @@ const KEYS = [
   ['[ / ]', 'Archivo anterior / siguiente en el visor de cambios'],
   ['+ / − / 0', 'Acercar / alejar / ver todo el mapa'],
   ['N', 'Nuevo encargo'],
+  ['O', 'Hablar con el Coordinador de la oficina'],
   ['C', 'Modo cine: solo el mapa a pantalla completa'],
   ['B', 'Bandeja'],
   ['Esc', 'Cerrar'],
@@ -23,6 +24,7 @@ function keysHelp() {
     box = document.createElement('aside');
     box.id = 'keys';
     box.hidden = true;
+    box.setAttribute('popover', 'manual');
     box.innerHTML = `<div class="aw-h"><b>Atajos de teclado</b><button type="button" class="aw-x" aria-label="Cerrar">×</button></div><dl>${KEYS.map(
       ([k, t]) =>
         `<dt>${k
@@ -31,11 +33,12 @@ function keysHelp() {
           .join(' / ')}</dt><dd>${t}</dd>`
     ).join('')}</dl>`;
     box.addEventListener('click', e => {
-      if (e.target.closest('.aw-x')) box.hidden = true;
+      if (e.target.closest('.aw-x')) hideFloat(box);
     });
     document.body.appendChild(box);
   }
-  box.hidden = !box.hidden;
+  if (box.hidden) showFloat(box);
+  else hideFloat(box);
 }
 document.addEventListener('keydown', async e => {
   if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
@@ -48,6 +51,10 @@ document.addEventListener('keydown', async e => {
     const i = names.indexOf(st.selected);
     select(names[i < 0 ? (k === 'j' ? 0 : names.length - 1) : (i + (k === 'j' ? 1 : -1) + names.length) % names.length]);
   } else if (k === 'n') select('@new');
+  else if (k === 'o') {
+    select('@coord');
+    setTimeout(() => $('#coord-in')?.focus(), 0);
+  }
   else if (k === 'b') select('@inbox');
   else if (k === 'r' && a) {
     e.preventDefault();
@@ -202,11 +209,12 @@ function awayBack(force) {
     box = document.createElement('aside');
     box.id = 'away';
     box.setAttribute('role', 'status');
+    box.setAttribute('popover', 'manual');
     document.body.appendChild(box);
   }
   box.innerHTML = `<div class="aw-h"><b>Mientras no estabas</b><small>${mins >= 60 ? `${Math.floor(mins / 60)} h ${mins % 60} min` : `${mins} min`}</small><button type="button" class="aw-x" aria-label="Cerrar">×</button></div>
     <ul>${items.map(i => `<li class="aw-${i.k}">${i.h}</li>`).join('')}</ul>`;
-  box.hidden = false;
+  showFloat(box);
 }
 document.addEventListener('visibilitychange', () => (document.hidden ? away.snap || awaySnap() : awayBack()));
 window.addEventListener('blur', () => {
@@ -218,5 +226,5 @@ document.addEventListener('click', e => {
   if (!box) return;
   const l = e.target.closest('[data-away]');
   if (l) select(l.dataset.away);
-  if (l || e.target.closest('.aw-x')) box.hidden = true;
+  if (l || e.target.closest('.aw-x')) hideFloat(box);
 });

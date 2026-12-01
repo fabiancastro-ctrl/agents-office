@@ -355,8 +355,7 @@ function archPanel(a) {
     ${
       a.docs.length
         ? `<h4>Documentos (${a.docs.length})</h4><div class="list doclist">${a.docs
-            .slice()
-            .reverse()
+            .toReversed()
             .map(
               p =>
                 `<div class="item" data-docpath="${esc(p)}" title="${esc(p)}"><div class="meta-i"><b>${esc(fileName(p))}</b><div>${esc(shortPath(p))}</div></div></div>`
@@ -509,7 +508,7 @@ $('#dlg-card').addEventListener('submit', async e => {
   }
 });
 $('#dlg-card').addEventListener('keydown', e => {
-  if (e.key === 'Enter' && !e.shiftKey && e.target.closest('[data-side-reply]')) {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.target.closest('[data-side-reply]')) {
     e.preventDefault();
     e.target.form.requestSubmit();
   }

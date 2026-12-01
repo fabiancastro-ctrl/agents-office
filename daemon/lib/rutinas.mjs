@@ -7,7 +7,7 @@ import { now, PERMISSION_MODES, PORT, replaceList, robots, ROUTINE_TICK_MS, run,
 import { normAccountInput } from './cuentas.mjs';
 import { broadcast, usage } from './estado.mjs';
 import { log } from './persistencia.mjs';
-import { archive, normModel } from './turno.mjs';
+import { archive, normEffort, normModel } from './turno.mjs';
 import { retake } from './exportar.mjs';
 import { revive } from './consola.mjs';
 import { launch, say } from './tmux.mjs';
@@ -150,6 +150,7 @@ function routineView(rt) {
     runs: rt.runs || 0,
     permissionMode: rt.permissionMode,
     modelPick: rt.modelPick || '',
+    effortPick: rt.effortPick || '',
     account: rt.account || '',
     paused: rt.paused,
     running: !!rt.running,
@@ -201,6 +202,7 @@ function jobFor(rt, pr) {
   const base = {
     permissionMode: rt.permissionMode,
     modelPick: rt.modelPick,
+    effortPick: rt.effortPick,
     account: rt.account,
     origin,
     leaveWhenDone: true,
@@ -411,6 +413,7 @@ async function runAgenda(rt) {
       label: `Rutina «${rt.name}» #${rt.runs}`,
       permissionMode: rt.permissionMode,
       modelPick: rt.modelPick,
+      effortPick: rt.effortPick,
       account: rt.account,
       origin: `Ejecución #${rt.runs} de la rutina «${rt.name}»`,
       leaveWhenDone: true,
@@ -597,6 +600,7 @@ async function wakeAct(rt, what) {
       title: rt.name,
       permissionMode: rt.permissionMode,
       modelPick: rt.modelPick,
+      effortPick: rt.effortPick,
       account: rt.account,
       origin: `Lanzado por el despertador «${rt.name}»`
     });
@@ -680,6 +684,7 @@ async function buildRoutine(b) {
     type,
     permissionMode: b.permissionMode || '',
     modelPick: normModel(b.modelPick),
+    effortPick: normEffort(b.effortPick),
     account: normAccountInput(b.account),
     schedule: cleanSchedule(type === 'wake' ? { mode: 'every', everyMin: b.schedule?.everyMin || b.everyMin || 5 } : b)
   };

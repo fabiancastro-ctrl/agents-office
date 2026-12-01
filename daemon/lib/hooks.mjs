@@ -423,6 +423,11 @@ async function onHook(name, body, via = '', closers = []) {
 
     case 'UserPromptSubmit': {
       const p = String(body.prompt ?? '');
+      // Our own /model or /effort (modelo-vivo.mjs): not a turn, the robot stays as it was.
+      if (/^\s*\/(model|effort)\b/.test(p) && Date.now() - (r.liveCmdAt || 0) < 30000) {
+        log(r, 'sys', `Claude Code recibió ${p.trim().slice(0, 60)}`);
+        break;
+      }
       if (p.startsWith('<agent-message')) log(r, 'sub', 'Un subagente entregó su resultado');
       // Claude Code le avisa al robot cuando termina algo que dejó en segundo plano: no lo escribiste tú.
       else if (/^\s*<task-notification>/.test(p)) {

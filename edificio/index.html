@@ -107,9 +107,9 @@ body.t-day .cloud{background:rgba(255,255,255,.55)}
 .body{position:relative;display:grid;grid-template-columns:minmax(0,1fr) 54px;background:var(--wall);border-left:6px solid var(--wall-2);border-right:6px solid var(--wall-2);
   background-image:linear-gradient(var(--brick) 1px,transparent 1px),linear-gradient(90deg,var(--brick) 1px,transparent 1px);background-size:100% 12px,24px 12px}
 .floors{display:grid}
-.floor{--oh:174;position:relative;display:grid;grid-template-columns:150px minmax(0,1fr);align-items:center;gap:12px;padding:20px 12px 22px 14px;cursor:pointer;border-bottom:8px solid var(--slab);transition:background .2s;outline-offset:-3px}
+.floor{--oh:174;position:relative;display:grid;grid-template-columns:150px minmax(0,1fr) 46px;align-items:center;gap:12px;padding:20px 12px 22px 14px;cursor:pointer;border-bottom:8px solid var(--slab);transition:background .2s;outline-offset:-3px}
 .floor::before{content:"";position:absolute;left:0;right:0;bottom:-8px;height:3px;background:hsl(var(--oh) 55% 50%);opacity:.9}
-.floor::after{content:"";position:absolute;left:176px;right:12px;top:4px;height:7px;border-radius:0 0 5px 5px;background:repeating-linear-gradient(90deg,hsl(var(--oh) 55% 52%) 0 16px,hsl(var(--oh) 40% 82%) 16px 32px);box-shadow:0 3px 0 rgba(0,0,0,.25);opacity:.9} /* marquesina con el color de la oficina */
+.floor::after{content:"";position:absolute;left:176px;right:70px;top:4px;height:7px;border-radius:0 0 5px 5px;background:repeating-linear-gradient(90deg,hsl(var(--oh) 55% 52%) 0 16px,hsl(var(--oh) 40% 82%) 16px 32px);box-shadow:0 3px 0 rgba(0,0,0,.25);opacity:.9} /* marquesina con el color de la oficina */
 .floor.off::after{filter:saturate(.35) brightness(.7)}
 .floor:hover{background:rgba(255,255,255,.035)}
 .floor.need{animation:needglow 1.6s ease-in-out infinite}
@@ -195,9 +195,8 @@ body.t-night .on .win,body.t-dusk .on .win{box-shadow:inset 0 0 0 1px rgba(0,0,0
 .door small{position:absolute;inset:auto 0 12px;text-align:center;font-size:11px;color:var(--muted)}
 .door::before{content:"+";position:absolute;top:16px;left:50%;transform:translateX(-50%);width:34px;height:34px;border-radius:50%;border:2px dashed var(--amber);color:var(--amber);font:700 22px/30px var(--mono);text-align:center}
 .reception{justify-self:start;display:flex;align-items:end;gap:12px}
-.desk{position:relative;width:120px;height:44px;background:#5a4636;border-radius:4px 4px 0 0;box-shadow:inset 0 4px 0 rgba(255,255,255,.08)}
+.desk{position:relative;z-index:2;width:136px;height:48px;background:#5a4636;border-radius:4px 4px 0 0;box-shadow:inset 0 4px 0 rgba(255,255,255,.08)}
 .desk::after{content:"RECEPCIÓN";position:absolute;inset:auto 0 8px;text-align:center;font:600 8.5px/1 var(--mono);letter-spacing:.12em;color:#d9c49d}
-.me{width:40px;margin-bottom:44px;margin-left:-86px}
 .mail{justify-self:end;display:grid;justify-items:center;gap:4px;margin-bottom:6px;background:none;border:0;padding:0}
 .mail .box{position:relative;width:62px;height:46px;background:#2c5a8a;border-radius:24px 24px 4px 4px;border:2px solid #4c7fb5;display:grid;place-items:end center;padding-bottom:6px;font:700 17px/1 var(--mono);color:#fff}
 .mail .box::after{content:"";position:absolute;left:14px;right:14px;top:11px;height:3px;background:#173554;border-radius:2px}
@@ -312,11 +311,12 @@ dialog p{margin:0 0 14px;color:var(--muted);font-size:13px}
 .dlg-acts{display:flex;justify-content:flex-end;gap:8px}
 .del-list{margin:0 0 14px;padding-left:18px;color:var(--muted);font-size:13px}
 .del-list b{color:var(--ink)}
-.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:60;background:#0f141c;border:1px solid var(--line);border-radius:8px;padding:8px 14px;font-size:13px;max-width:calc(100vw - 32px)}
+.toast{position:fixed;inset:auto auto 20px 50%;margin:0;color:inherit;overflow:visible;transform:translateX(-50%);z-index:60;background:#0f141c;border:1px solid var(--line);border-radius:8px;padding:8px 14px;font-size:13px;max-width:calc(100vw - 32px)}
 
 @media (max-width:760px){
   .hud{position:static}
   .floor{grid-template-columns:1fr}
+  .pdoor{justify-self:end;margin-top:14px}
   .wins{grid-template-columns:repeat(4,minmax(0,1fr))}
   .body{grid-template-columns:minmax(0,1fr) 40px}
   .lobby{grid-template-columns:1fr;justify-items:center}
@@ -397,19 +397,103 @@ dialog p{margin:0 0 14px;color:var(--muted);font-size:13px}
 .floor[data-theme=dojo].on .win:not(.r){background:radial-gradient(ellipse at 50% 50%,rgba(255,211,107,.35),transparent 65%),repeating-linear-gradient(90deg,transparent 0 9px,#3a2a22 9px 10px),repeating-linear-gradient(0deg,transparent 0 7px,#3a2a22 7px 8px),#efe4c8}
 .floor[data-theme=arcade] .win{border-color:#ff3fa4}
 .floor[data-theme=arcade].on .win:not(.r){background:radial-gradient(ellipse at 50% -10%,rgba(255,63,164,.6),transparent 60%),repeating-linear-gradient(0deg,rgba(56,232,255,.25) 0 1px,transparent 1px 6px),#140a2a;box-shadow:0 0 8px rgba(255,63,164,.5)}
-/* Entering an office (one tab for the building and the offices): the little door opens and the building zooms and fades; the
-   office loads in this same tab with ?desde=edificio. Arriving from an office (?desde=<name>) the building fades in. */
-.enter{position:relative;display:inline-flex;align-items:center;justify-content:center;width:46px;height:30px;margin-top:4px;border:2px solid #4a5870;border-bottom:0;border-radius:4px 4px 0 0;background:linear-gradient(rgba(124,182,240,.25),rgba(124,182,240,.08));overflow:hidden;font-size:10px;font-family:var(--mono);color:var(--amber);text-decoration:none;cursor:pointer}
-.enter i{position:absolute;top:0;bottom:0;width:50%;background:#2b3648;border-right:1px solid #4a5870;transition:transform .25s ease}
-.enter i:first-child{left:0}.enter i:last-child{right:0;border:0}
-.enter:hover i:first-child,.enter.opening i:first-child{transform:translateX(-90%)}
-.enter:hover i:last-child,.enter.opening i:last-child{transform:translateX(90%)}
-.enter span{position:relative;z-index:0}
-html.desde body{animation:lobby-in .5s ease-out}
-@keyframes lobby-in{from{opacity:0;transform:scale(1.12)}to{opacity:1;transform:none}}
-@media (prefers-reduced-motion:reduce){html.desde body{animation:none}.enter i{transition:none}}
+/* Entering an office (one tab for the building and the offices): the office loads in this same tab. */
+/* Floor door (facade, right of the windows): light frame, office-colored light inside, "ENTRAR" sign. Lit offices: an <a>
+   that enters directly; off offices: a closed gray <button> that powers the office on and then enters. */
+.pdoor{--fr:hsl(var(--oh) 30% 86%);position:relative;align-self:end;margin-bottom:-22px;width:46px;height:74px;padding:0;border:3px solid var(--fr);border-bottom:0;border-radius:6px 6px 0 0;background:radial-gradient(ellipse at 50% 80%,hsl(var(--oh) 90% 78%),hsl(var(--oh) 75% 50%));box-shadow:0 0 12px hsl(var(--oh) 85% 60% / .55);overflow:visible;cursor:pointer;color:inherit;font:inherit;text-decoration:none;display:block;outline-offset:3px}
+.pdoor .lf{position:absolute;inset:0;overflow:hidden;border-radius:3px 3px 0 0;pointer-events:none}
+.pdoor .lf i{position:absolute;top:0;bottom:0;width:50%;background:linear-gradient(hsl(var(--oh) 45% 30%),hsl(var(--oh) 55% 18%));transition:transform .25s ease}
+.pdoor .lf i:first-child{left:0;border-right:1px solid rgba(0,0,0,.35)} .pdoor .lf i:last-child{right:0}
+.pdoor:hover .lf i:first-child,.pdoor:focus-visible .lf i:first-child{transform:translateX(-92%)}
+.pdoor:hover .lf i:last-child,.pdoor:focus-visible .lf i:last-child{transform:translateX(92%)}
+.pdoor .kn{position:absolute;top:44%;right:6px;width:5px;height:5px;border-radius:50%;background:var(--amber);box-shadow:0 0 0 1px rgba(0,0,0,.5);z-index:2;pointer-events:none}
+.pdoor .sg{position:absolute;right:-3px;bottom:calc(100% + 4px);padding:2px 4px;border-radius:3px;background:#141b27;border:1px solid var(--fr);font:700 7.5px/1 var(--mono);letter-spacing:.1em;color:hsl(var(--oh) 80% 80%);white-space:nowrap;pointer-events:none}
+.pdoor::after{content:attr(data-tip);position:absolute;right:-3px;top:calc(100% + 4px);padding:4px 8px;border-radius:5px;background:#0e141f;border:1px solid var(--line);color:var(--ink);font:600 11px/1.2 var(--mono);white-space:nowrap;max-width:240px;overflow:hidden;text-overflow:ellipsis;opacity:0;pointer-events:none;transition:opacity .15s;z-index:5}
+.pdoor:hover::after,.pdoor:focus-visible::after{opacity:1}
+.pdoor.off{--fr:#8d97a8;background:#1a212d;box-shadow:none;filter:grayscale(1)}
+.pdoor.off .lf i{background:linear-gradient(#3a4252,#2a303c);transition:none}
+.pdoor.off .lf i:first-child,.pdoor.off .lf i:last-child{transform:none!important}
+.pdoor.off .sg{color:#98a2b5;border-color:#56627a}
+.pdoor.off:hover{filter:grayscale(.6)}
+.pdoor.starting{filter:none;cursor:progress;--fr:hsl(var(--oh) 30% 70%)}
+.pdoor.starting .lf i{background:linear-gradient(hsl(var(--oh) 40% 28%),hsl(var(--oh) 50% 18%));animation:door-ajar 1.2s ease-in-out infinite alternate}
+.pdoor.starting .lf i:first-child{transform:translateX(-30%)!important} .pdoor.starting .lf i:last-child{transform:translateX(30%)!important}
+@keyframes door-ajar{from{opacity:.65}to{opacity:1}}/* Frame per theme: stands out against the dark facade and echoes the floor's material (glass border / light). */
+.floor[data-theme=moderna] .pdoor{--fr:#cfd8e6} .floor[data-theme=garaje] .pdoor{--fr:#e0b030}
+.floor[data-theme=biblioteca] .pdoor{--fr:#c98a4e} .floor[data-theme=cafeteria] .pdoor{--fr:#f0c79a}
+.floor[data-theme=bosque] .pdoor{--fr:#8fbf6a} .floor[data-theme=dojo] .pdoor{--fr:#d2452f} .floor[data-theme=arcade] .pdoor{--fr:#38e8ff}
+.floor[data-theme=nave] .pdoor{--fr:#9fc4ee} .floor[data-theme=nieve] .pdoor{--fr:#e4f1fb} .floor[data-theme=playa] .pdoor{--fr:#4fc1d4}
+.floor[data-theme] .pdoor.off{--fr:#8d97a8} /* off doors stay gray (higher specificity than the theme rules) */
+/* Cross-document view transition: behind the lobby the building and every office are the same origin, so going between
+   them cross-fades the page (the arriving one settles from a slight zoom). Without support, or with reduced motion,
+   it is a plain page load. The arriving page's styles drive the animation, so web/style.css has the office's own copy. */
+@media (prefers-reduced-motion:no-preference){@view-transition{navigation:auto}}
+::view-transition-old(root){animation:vt-out .35s ease-in both}
+::view-transition-new(root){animation:vt-in .5s ease-out both}
+@keyframes vt-out{to{opacity:0;transform:scale(1.4)}}
+@keyframes vt-in{from{opacity:0;transform:scale(1.12)}}
+
+/* ---------- coordinador del edificio: figura dorada en la recepción y su ventana ---------- */
+/* Sentado tras el mostrador: el .desk (z-index 2) tapa su cuerpo y solo asoman la cabeza y los hombros. */
+.coord-gold{position:relative;z-index:1;align-self:end;width:62px;margin:0 0 20px -128px;padding:0;background:none;border:0;border-radius:8px;cursor:pointer;filter:drop-shadow(0 3px 2px rgba(0,0,0,.4));transition:filter .2s}
+.coord-gold svg{display:block;width:100%;overflow:visible}
+.coord-gold:hover,.coord-gold:focus-visible{filter:drop-shadow(0 0 7px rgba(243,183,79,.85))}
+.coord-gold .arm-l{transform-box:view-box;transform-origin:6.5px 28px}
+.coord-gold .arm-r{transform-box:view-box;transform-origin:33.5px 28px}
+.coord-gold.busy .arm-l{animation:coord-type .2s ease-in-out infinite alternate}
+.coord-gold.busy .arm-r{animation:coord-type .2s .1s ease-in-out infinite alternate}
+@keyframes coord-type{to{transform:rotate(-25deg)}}
+dialog.cd{width:min(820px,calc(100vw - 32px));height:min(86vh,760px);padding:16px 18px;flex-direction:column;gap:10px;overflow:hidden}
+dialog.cd[open]{display:flex}
+.cd>*{flex:none}
+.cd-h{display:flex;align-items:flex-start;gap:12px}
+.cd-av svg{width:44px;height:52px;display:block}
+.cd-main{flex:1;min-width:0}
+.cd-main h2{margin:0}
+.cd-sub{font-size:12px;color:var(--muted)}
+/* Model, effort and «Limpiar contexto» in their own row under the title, like the office coordinator. */
+.cd-set{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px;padding:8px 10px;background:var(--panel-2);border:1px solid var(--line);border-radius:8px}
+.cd-f{display:grid;gap:3px;flex:0 1 200px;min-width:0;font-size:11px;color:var(--muted)}
+.cd-f select,.cd-form textarea{background:var(--bg);border:1px solid var(--line);border-radius:6px;color:var(--ink);font:inherit}
+.cd-f select{width:100%;min-height:28px;padding:0 8px;font-size:12.5px}
+.cd-f select:focus-visible{outline:2px solid var(--amber);outline-offset:1px}
+.cd-set .btn{margin-left:auto}
+.cd-cost{flex-basis:100%;font-size:11px;color:var(--amber)}
+.cd .warn{margin:0}
+.cd-log{flex:1 1 0;min-height:120px;overflow:auto;display:grid;align-content:start;gap:8px;padding:10px;background:#0f141c;border:1px solid var(--line);border-radius:8px}
+.cd-row{display:grid;gap:3px;min-width:0;max-width:88%;padding:7px 10px 8px;border-radius:10px;border:1px solid var(--line)}
+.cd-row .w{font-size:10.5px;color:#b3bfd0;text-transform:uppercase;letter-spacing:.06em;font-weight:600}
+.cd-row .t{word-break:break-word;line-height:1.5}
+.cd-row.agent{justify-self:start;background:#161d29;border-color:color-mix(in srgb,var(--amber) 30%,var(--line));border-left:3px solid var(--amber);border-top-left-radius:3px}
+.cd-row.agent .w{color:var(--amber)}
+.cd-row.user{justify-self:end;background:#2a2213;border-color:#5c4a24;border-right:3px solid var(--amber);border-top-right-radius:3px}
+.cd-row.user .w{color:var(--amber);text-align:right}
+.cd-row.user .t{white-space:pre-wrap}
+.cd-sys{display:flex;gap:8px;justify-content:space-between;font-size:12px;color:var(--muted);padding:0 4px}
+.cd-sys.bad{color:var(--rose)}
+.cd-sys time{font-family:var(--mono);font-size:11px;flex:none}
+.cd-old{font-size:12px;color:#d8c9a6}
+.cd-old summary{cursor:pointer}
+.cd-hint{font-size:12.5px;color:var(--muted);padding:2px 4px}
+.cd-live:empty::after{content:"…";color:var(--muted)}
+.cd-card{margin-top:8px;display:grid;gap:8px;padding:8px 10px;border:1px solid #946b1c;border-radius:8px;background:rgba(243,183,79,.1)}
+.cd-card.closed{border-color:var(--line);background:transparent;opacity:.8}
+.cd-card .row{display:flex;gap:6px;flex-wrap:wrap}
+.cd-card .btn{padding:3px 10px;font-size:12.5px}
+.cd-card small{color:var(--muted)}
+.cd-form{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px}
+.cd-form textarea{padding:7px 9px;resize:none;max-height:30vh}
+.cd-tools{grid-column:1/-1;font-size:11px;color:var(--muted)}
+.cd-tools .bad{color:var(--rose)}
+.md p,.md ul,.md ol,.md pre,.md blockquote{margin:0 0 .55em}
+.md>:last-child{margin-bottom:0}
+.md ul,.md ol{padding-left:1.35em}
+.md a{color:var(--sky)}
+.md code{font-family:var(--mono);font-size:.88em;background:#1d2533;border:1px solid var(--line);padding:0 .3em;border-radius:4px;color:#f3d8a0}
+.md pre{background:#0a0e14;border:1px solid var(--line);border-radius:6px;padding:8px 10px;overflow:auto;max-height:320px}
+.md pre code{background:none;border:0;padding:0}
+@media (prefers-reduced-motion:reduce){.pdoor .lf i,.pdoor::after{transition:none}.pdoor.starting .lf i{animation:none}}
 </style>
-<script>if (/[?&]desde=/.test(location.search)) document.documentElement.classList.add('desde')</script>
 </head>
 <body>
 <!-- Icon subset (same 16 px set as web/index.html), used by icon() in the script below. -->
@@ -451,10 +535,10 @@ html.desde body{animation:lobby-in .5s ease-out}
     </div>
     <div class="lobby">
       <div class="awning" aria-hidden="true"></div>
-      <div class="reception" aria-hidden="true">
+      <div class="reception">
         <div class="plant"></div>
         <div class="desk"><a class="cat sit peek" title="" href="https://www.linkedin.com/in/fabicastro89" target="_blank" rel="noopener" aria-label="Perfil de LinkedIn: fabicastro89" style="right:10px;bottom:31px"><svg viewBox="0 0 26 26"><g fill="#2b2f38"><path class="tail" d="M19 22q7 0 5-8" stroke="#2b2f38" stroke-width="2.4" fill="none" stroke-linecap="round"/><ellipse cx="13" cy="19" rx="7" ry="6.5"/><circle cx="13" cy="9" r="5.5"/><path d="M8.6 6.4l.4-5 3.4 3.4zM17.4 6.4l-.4-5-3.4 3.4z"/></g><circle cx="11" cy="9" r="1" fill="#ffd27a"/><circle cx="15" cy="9" r="1" fill="#ffd27a"/><path d="M12.3 11.2l.7.5.7-.5" stroke="#ffd27a" stroke-width=".5" fill="none"/></svg><b class="say">linkedin fabicastro89 ↗</b></a></div>
-        <svg class="me" viewBox="0 0 40 48"><circle cx="20" cy="13" r="9" fill="#e7c9a5"/><path d="M11 12a9 9 0 0118 0c-3-3-12-3-18 0z" fill="#3b2c22"/><rect x="8" y="24" width="24" height="20" rx="8" fill="#f3b74f"/></svg>
+        <button type="button" class="coord-gold" id="coord-bot" title="Coordinador del edificio: pregúntale por todas las oficinas o pídele algo (tecla O)" aria-label="Coordinador del edificio: abrir su ventana"></button>
       </div>
       <button class="door" type="button" data-new aria-label="Nueva oficina: construir un piso nuevo"><i></i><i></i><span>Nueva oficina</span><small>construir un piso</small></button>
       <div class="mail" title="Documentos nuevos en las bandejas de todas las oficinas"><div class="box" id="mail">0</div><div class="post"></div><small>bandejas</small></div>
@@ -471,13 +555,13 @@ html.desde body{animation:lobby-in .5s ease-out}
 </main>
 
 <div class="tip" id="tip" hidden></div>
-<div class="toast" id="toast" hidden></div>
+<div class="toast" id="toast" popover="manual" hidden></div>
 
 <!-- panel de un piso -->
-<dialog id="fp" aria-labelledby="fp-t"><div id="fp-body"></div></dialog>
+<dialog id="fp" closedby="any" aria-labelledby="fp-t"><div id="fp-body"></div></dialog>
 
 <!-- nueva oficina -->
-<dialog id="nf" aria-labelledby="nf-t">
+<dialog id="nf" closedby="any" aria-labelledby="nf-t">
   <form id="nf-form" method="dialog" novalidate>
     <h2 id="nf-t">Nueva oficina</h2>
     <p>Un piso nuevo: un grupo de robots que trabaja sobre una carpeta. Se le asigna solo un puerto libre y su propia sesión de tmux.</p>
@@ -491,13 +575,35 @@ html.desde body{animation:lobby-in .5s ease-out}
 </dialog>
 
 <!-- eliminar oficina -->
-<dialog id="dl" aria-labelledby="dl-t">
+<dialog id="dl" closedby="any" aria-labelledby="dl-t">
   <form id="dl-form" method="dialog" novalidate>
     <h2 id="dl-t">Eliminar oficina</h2>
     <ul class="del-list" id="dl-list"></ul>
     <div class="f"><label for="dl-name">Escribe <b id="dl-hint"></b> para confirmar</label><input type="text" id="dl-name" autocomplete="off" spellcheck="false"></div>
     <div class="err" id="dl-err" hidden></div>
     <div class="dlg-acts"><button class="btn" type="button" data-close>Cancelar</button><button class="btn danger solid" type="submit" id="dl-go" disabled>Demoler piso</button></div>
+  </form>
+</dialog>
+
+<!-- coordinador del edificio -->
+<dialog id="cd" class="cd" closedby="any" aria-labelledby="cd-t">
+  <div class="cd-h">
+    <div class="cd-av" id="cd-av"></div>
+    <div class="cd-main"><h2 id="cd-t">Coordinador del edificio</h2><div class="cd-sub">Ve el estado de todas las oficinas a la vez. Propone órdenes con su oficina y tú las confirmas.</div></div>
+    <button type="button" class="x" data-close aria-label="Cerrar">✕</button>
+  </div>
+  <div class="cd-set">
+    <label class="cd-f"><span>Modelo</span><select id="cd-model"></select></label>
+    <label class="cd-f"><span>Esfuerzo</span><select id="cd-effort"></select></label>
+    <button type="button" class="btn" id="cd-clear" title="Vacía lo que el coordinador recuerda de esta conversación. Lo anterior queda plegado aquí.">Limpiar contexto</button>
+    <span class="cd-cost" id="cd-cost" hidden></span>
+  </div>
+  <div class="warn" id="cd-big" hidden>La conversación ya es larga y cada mensaje la repite: «Limpiar contexto» ahorra tokens.</div>
+  <div class="cd-log" id="cd-log"></div>
+  <form class="cd-form" id="cd-form">
+    <textarea id="cd-in" rows="2" placeholder="Pregúntale al edificio o pídele algo… Enter envía, Shift+Enter salto de línea."></textarea>
+    <button class="btn primary" id="cd-send">Enviar</button>
+    <small class="cd-tools" id="cd-tools"></small>
   </form>
 </dialog>
 
@@ -523,7 +629,15 @@ sky(); setInterval(sky, 60e3);
 const icon = (name, label) => label
   ? `<svg class="ic" role="img" aria-label="${esc(label)}"><use href="#i-${name}"/></svg>`
   : `<svg class="ic" aria-hidden="true"><use href="#i-${name}"/></svg>`;
-function toast(msg, ic) { const t = $('toast'); if (ic) t.innerHTML = `${icon(ic)} ${esc(msg)}`; else t.textContent = msg; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => { t.hidden = true; }, 5000); }
+// The toast is a manual popover so it renders in the top layer, above any open <dialog>; without popover support it stays a plain z-indexed div.
+function toast(msg, ic) {
+  const t = $('toast');
+  if (ic) t.innerHTML = `${icon(ic)} ${esc(msg)}`; else t.textContent = msg;
+  t.hidden = false;
+  if (t.showPopover && !t.matches(':popover-open')) t.showPopover();
+  clearTimeout(toast.t);
+  toast.t = setTimeout(() => { t.hidden = true; if (t.hidePopover && t.matches(':popover-open')) t.hidePopover(); }, 5000);
+}
 
 /* ---------- pisos ---------- */
 const robotArt = (r) => { const place = r.room ? {type: 'room', sala: r.room === 'sala'} : null; return robotSVG(ROBOT_COLORS[(r.color || 0) % ROBOT_COLORS.length], lookOf(r.name, place, r)); };
@@ -549,7 +663,7 @@ function windows(o) {
     }).join('');
   }
   const order = {input: 0, working: 1, delegating: 1, walking: 1, done: 2, idle: 3};
-  const list = [...o.robotList].sort((a, b) => (order[a.state] ?? 4) - (order[b.state] ?? 4));
+  const list = o.robotList.toSorted((a, b) => (order[a.state] ?? 4) - (order[b.state] ?? 4));
   const n = Math.max(8, list.length);
   return Array.from({length: n}, (_, i) => {
     const r = list[i];
@@ -570,7 +684,7 @@ const MINI_GLYPH = {input: '?', working: '●', walking: '●', delegating: '◆
 function miniStrip(o) {
   if (!o.running || !(o.robotList || []).length) return '';
   const order = {input: 0, working: 1, delegating: 1, walking: 1, done: 2, idle: 3};
-  const list = [...o.robotList].sort((a, b) => (order[a.state] ?? 4) - (order[b.state] ?? 4));
+  const list = o.robotList.toSorted((a, b) => (order[a.state] ?? 4) - (order[b.state] ?? 4));
   const shown = list.slice(0, 14);
   const faces = shown.map(r => {
     const place = r.room ? {type: 'room', sala: r.room === 'sala'} : null;
@@ -579,16 +693,25 @@ function miniStrip(o) {
   }).join('');
   return `<div class="mini" aria-hidden="true">${faces}${list.length > shown.length ? `<small>+${list.length - shown.length}</small>` : ''}</div>`;
 }
+// Facade door of a floor. Lit: link that enters the office. Off: closed gray button that powers it on and then enters.
+const starting = new Set(); // offices being powered on from their door
+function doorHtml(o) {
+  const t = esc(o.title), leaves = '<span class="lf"><i></i><i></i></span><span class="kn"></span>';
+  if (o.running) return `<a class="pdoor on" data-enter href="${esc(o.path)}" data-tip="Entrar a ${t}" aria-label="Entrar a ${t}"><span class="sg">ENTRAR</span>${leaves}</a>`;
+  const orph = o.orphans > 0, go = starting.has(o.name);
+  const label = go ? `Encendiendo ${t}…` : `${orph ? 'Iniciar, reconectar y entrar' : 'Encender y entrar'} a ${t}`;
+  return `<button type="button" class="pdoor off${go ? ' starting' : ''}" data-door-start="${esc(o.name)}" data-tip="${esc(label)}" aria-label="${esc(label)}"${go ? ' aria-busy="true" disabled' : ''}><span class="sg">${go ? 'ENCENDIENDO…' : 'ENTRAR'}</span>${leaves}</button>`;
+}
 function floorInner(o, idx) {
   const orph = !o.running && o.orphans > 0;
   const st = o.running ? '<span class="st on">corriendo</span>' : orph ? `<span class="st orp">${o.orphans} sin supervisión</span>` : '<span class="st">detenida</span>';
-  return `<div class="plq"><span class="no">PISO ${idx + 1} · :${o.port}</span><b>${esc(o.title)}</b>${st}${o.running && o.need ? `<span class="needb">${icon('hand')} ${o.need} te necesita${o.need === 1 ? '' : 'n'}</span>` : ''}${miniStrip(o)}${o.running ? `<a class="enter" data-enter href="${esc(enterUrl(o))}" title="Entrar a ${esc(o.title)}" aria-label="Entrar a ${esc(o.title)}"><i></i><i></i></a>` : ''}</div>
-    <div class="wins">${windows(o)}</div>`;
+  return `<div class="plq"><span class="no">PISO ${idx + 1} · :${o.port}</span><b>${esc(o.title)}</b>${st}${o.running && o.need ? `<span class="needb">${icon('hand')} ${o.need} te necesita${o.need === 1 ? '' : 'n'}</span>` : ''}${miniStrip(o)}</div>
+    <div class="wins">${windows(o)}</div>${doorHtml(o)}`;
 }
 function render() {
   const box = $('floors');
   // Pisos de abajo hacia arriba por fecha de creación: el más nuevo queda arriba.
-  const list = [...offices].sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')) || a.name.localeCompare(b.name));
+  const list = offices.toSorted((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')) || a.name.localeCompare(b.name));
   const seen = new Set(), els = [];
   list.forEach((o, i) => {
     seen.add(o.name);
@@ -632,14 +755,14 @@ function render() {
 // El ascensor sube al piso más alto que te necesita; si nadie, espera en planta baja.
 function moveCar(list) {
   const car = $('car'), shaft = car.parentElement;
-  const target = [...list].reverse().find(o => o.running && o.need);
+  const target = list.findLast(o => o.running && o.need);
   const el = target && $('floors').querySelector(`[data-floor="${CSS.escape(target.name)}"]`);
   const top = el ? el.offsetTop + (el.offsetHeight - car.offsetHeight) / 2 : shaft.offsetHeight - car.offsetHeight - 8;
   car.style.top = Math.max(4, top) + 'px';
   car.classList.toggle('alert', !!el);
   car.querySelector('b').textContent = el ? `P${list.indexOf(target) + 1} ✋` : 'PB';
 }
-addEventListener('resize', () => moveCar([...offices].sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')))));
+addEventListener('resize', () => moveCar(offices.toSorted((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')))));
 
 /* ---------- ciudad de fondo ---------- */
 // Dos capas de edificios con ventanas; las encendidas cambian de color con la hora (variables --cwin*).
@@ -786,7 +909,7 @@ function renderPanel() {
   if (!o) return $('fp').close();
   const orph = !o.running && o.orphans > 0;
   $('fp').style.setProperty('--oh', hue(o.title));
-  $('fp-body').innerHTML = `<div class="dh"><span class="badge">${esc(o.title.trim()[0]?.toUpperCase() || 'O')}</span><div class="t"><h2 id="fp-t">${esc(o.title)}</h2><small>${esc(o.name)} · puerto ${o.port} · ${o.running ? 'corriendo' : 'detenida'}</small></div><button class="x" type="button" data-close aria-label="Cerrar">✕</button></div>
+  $('fp-body').innerHTML = `<div class="dh"><span class="badge">${esc(o.title.trim()[0]?.toUpperCase() || 'O')}</span><div class="t"><h2 id="fp-t">${esc(o.title)}</h2><small>${esc(o.name)} · ${esc(o.path)} · puerto ${o.port} ·${o.running ? 'corriendo' : 'detenida'}</small></div><button class="x" type="button" data-close aria-label="Cerrar">✕</button></div>
     <div class="nums">
       <div class="n"><b>${o.working}</b><span>trabajando</span></div>
       <div class="n need ${o.need ? 'on' : ''}"><b>${o.need}</b><span>te necesitan</span></div>
@@ -797,59 +920,64 @@ function renderPanel() {
     ${orph ? `<div class="warn"><b>${icon('warn')} ${o.orphans} robot${o.orphans === 1 ? '' : 's'} sin supervisión.</b> La oficina está detenida pero ${o.orphans === 1 ? 'sigue vivo' : 'siguen vivos'} en tmux${o.orphansBusy ? `, ${o.orphansBusy} trabajando y gastando cuota sin que lo veas` : ''}.</div>` : ''}
     ${errs[o.name] ? `<div class="err">${esc(errs[o.name])}</div>` : ''}
     <div class="acts">${o.running
-      ? `<a class="btn primary" data-enter href="${esc(enterUrl(o))}">Abrir oficina</a><button class="btn" data-act="stop" title="Apaga la oficina; sus robots siguen en tmux y se reconectan al iniciarla">Detener</button><button class="btn danger" data-act="stop" data-despedir="1" title="Da de baja a todos sus robots (sus documentos pasan a la bandeja) y apaga la oficina">Cerrar y despedir</button>`
+      ? `<a class="btn primary" data-enter href="${esc(o.path)}">Abrir oficina</a><button class="btn" data-act="stop" title="Apaga la oficina; sus robots siguen en tmux y se reconectan al iniciarla">Detener</button><button class="btn danger" data-act="stop" data-despedir="1" title="Da de baja a todos sus robots (sus documentos pasan a la bandeja) y apaga la oficina">Cerrar y despedir</button>`
       : `<button class="btn primary" data-act="start">${orph ? 'Iniciar y reconectar' : 'Iniciar'}</button>${orph ? '<button class="btn danger" data-act="stop" data-despedir="1">Despedir robots</button>' : ''}`}</div>
     <div class="zone"><small>Despide a sus robots y manda la oficina a la Papelera.</small><button class="btn danger" data-del>Eliminar oficina</button></div>`;
 }
-// Same tab: one office (or the building) loaded at a time. The URL carries ?desde=edificio so the office fades in.
-const enterUrl = o => `${o.url.replace(/\/+$/, '')}/?desde=edificio`;
-document.addEventListener('click', e => {
-  const a = e.target.closest('[data-enter]');
-  if (!a) return;
-  if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button) return; // new tab: the browser handles it
-  e.preventDefault();
-  e.stopPropagation();
-  const go = () => { location.href = a.href; };
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return go();
-  a.classList.add('opening');
-  const r = a.getBoundingClientRect();
-  document.body.style.transformOrigin = `${r.left + r.width / 2 + scrollX}px ${r.top + r.height / 2 + scrollY}px`;
-  if ($('fp').open) $('fp').close();
-  document.body.animate([{opacity: 1, transform: 'scale(1)'}, {opacity: 0, transform: 'scale(2.4)'}],
-    {duration: 450, delay: 120, easing: 'ease-in', fill: 'forwards'}).finished.then(go, go);
-}, true);
-// Back button after entering: the page comes from the cache faded out; undo the exit.
-addEventListener('pageshow', e => { if (e.persisted) document.body.getAnimations().forEach(x => x.cancel()); });
-if (/[?&]desde=/.test(location.search)) {
-  const p = new URLSearchParams(location.search); p.delete('desde');
-  history.replaceState(null, '', location.pathname + (p.size ? '?' + p : '') + location.hash);
-}
+// Same tab: one office (or the building) loaded at a time; the door links are plain links and the page change is a
+// cross-document view transition (see the @view-transition rule). The building page is the lobby itself: offices open
+// under it (same origin as every other office), not on their own port.
 $('floors').addEventListener('click', e => {
   const f = e.target.closest('[data-floor]'); if (!f || busy) return;
   current = f.dataset.floor; renderPanel(); $('fp').showModal();
 });
 $('floors').addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[data-floor]')) { e.preventDefault(); e.target.click(); } });
+// Backdrop dismiss is native (closedby="any"); Safari lacks it, so the click handlers below emulate it only there.
+const NATIVE_LIGHT_DISMISS = 'closedBy' in HTMLDialogElement.prototype;
 $('fp').addEventListener('click', async e => {
-  if (e.target === $('fp') || e.target.closest('[data-close]')) return $('fp').close();
+  if ((!NATIVE_LIGHT_DISMISS && e.target === $('fp')) || e.target.closest('[data-close]')) return $('fp').close();
   if (e.target.closest('[data-del]')) return openDelete(current);
   const b = e.target.closest('[data-act]'); if (!b) return;
   const desp = b.dataset.despedir === '1';
   if (desp && !confirm(`¿Despedir a todos los robots de «${current}» y cerrar la oficina?\n\nSus documentos pendientes pasan a la bandeja, pero los robots que estén trabajando se cortan y no se pueden recuperar.`)) return;
   b.disabled = true; b.textContent = b.dataset.act === 'start' ? 'Iniciando…' : desp ? 'Despidiendo…' : 'Deteniendo…';
-  try {
-    const r = await fetch(`/api/offices/${current}/${b.dataset.act}${desp ? '?despedir=1' : ''}`, {method: 'POST'});
-    const j = await r.json();
-    errs[current] = r.ok && !/no arrancó|ocupado|no se detuvo/.test(j.output || '') ? '' : (j.output || j.error || 'Falló');
-  } catch (err) { errs[current] = err.message; }
+  await officeAction(current, b.dataset.act, desp);
   load();
 });
+// Start/stop an office (shared by the modal buttons and the facade door); leaves errs[name] empty on success.
+async function officeAction(name, act, despedir) {
+  try {
+    const r = await fetch(`/api/offices/${name}/${act}${despedir ? '?despedir=1' : ''}`, {method: 'POST'});
+    const j = await r.json();
+    errs[name] = r.ok && !/no arrancó|ocupado|no se detuvo/.test(j.output || '') ? '' : (j.output || j.error || 'Falló');
+  } catch (err) { errs[name] = err.message; }
+  return !errs[name];
+}
+// Door of an off office: power it on (same call as the modal's Iniciar / Iniciar y reconectar), then walk in. On failure,
+// open the floor panel, which shows the error.
+async function startFromDoor(name) {
+  if (starting.has(name)) return;
+  starting.add(name); render();
+  const ok = await officeAction(name, 'start');
+  starting.delete(name);
+  await load();
+  const door = $('floors').querySelector(`[data-floor="${CSS.escape(name)}"] [data-enter]`);
+  if (ok && door) return void (location.href = door.href);
+  if (!ok) { current = name; renderPanel(); $('fp').showModal(); }
+}
+document.addEventListener('click', e => {
+  const d = e.target.closest('[data-door-start]');
+  if (!d) return;
+  e.preventDefault(); e.stopPropagation();
+  startFromDoor(d.dataset.doorStart);
+}, true);
 
 /* ---------- nueva oficina ---------- */
 const nf = $('nf'), nfErr = $('nf-err');
 document.addEventListener('click', e => {
   if (e.target.closest('[data-new]')) { nfErr.hidden = true; nf.showModal(); $('nf-name').focus(); }
 });
-nf.addEventListener('click', e => { if (e.target === nf || e.target.closest('[data-close]')) nf.close(); });
+nf.addEventListener('click', e => { if ((!NATIVE_LIGHT_DISMISS && e.target === nf) || e.target.closest('[data-close]')) nf.close(); });
 $('nf-name').addEventListener('input', e => {
   e.target.value = e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-');
   $('nf-sess').textContent = 'office-' + (e.target.value || '…');
@@ -889,7 +1017,7 @@ function openDelete(name) {
   $('dl-name').value = ''; $('dl-go').disabled = true; $('dl-err').hidden = true;
   dl.dataset.name = name; dl.showModal(); $('dl-name').focus();
 }
-dl.addEventListener('click', e => { if (e.target === dl || e.target.closest('[data-close]')) dl.close(); });
+dl.addEventListener('click', e => { if ((!NATIVE_LIGHT_DISMISS && e.target === dl) || e.target.closest('[data-close]')) dl.close(); });
 $('dl-name').addEventListener('input', e => { $('dl-go').disabled = e.target.value.trim() !== dl.dataset.name; });
 $('dl-form').addEventListener('submit', async e => {
   e.preventDefault();
@@ -1110,6 +1238,175 @@ async function eggEngineer(car) {
   eng.remove();
 }
 
+/* ---------- coordinador del edificio ---------- */
+// The figure in the reception and its window. Each message is ONE `claude -p` call made by the lobby server
+// (daemon/lib/coordinador-edificio.mjs); opening the window spends nothing. While it thinks the page asks for the
+// conversation every 0.7 s to show the text as it is written. An order arrives as a card: [Hacer] sends it to its office,
+// [Cambiar] puts the request back in the box, [Cancelar] drops it.
+const cdWin = $('cd'), cdLog = $('cd-log'), cdIn = $('cd-in');
+const cdUi = {c: null, sending: false, poll: 0, sig: '', md: null};
+$('coord-bot').innerHTML = coordSVG(COORD_GOLD);
+$('cd-av').innerHTML = coordSVG(COORD_GOLD);
+const hhmm = at => { const d = new Date(at); return Number.isFinite(d.getTime()) ? d.toTimeString().slice(0, 5) : ''; };
+// marked and DOMPurify are the office page's own files, loaded the first time the window opens.
+function cdMarkdown() {
+  cdUi.md ||= Promise.all(['/vendor/marked.min.js', '/vendor/purify.min.js'].map(src => new Promise(res => {
+    const t = document.createElement('script'); t.src = src; t.onload = t.onerror = () => res(); document.head.appendChild(t);
+  })));
+  return cdUi.md;
+}
+const cdHtml = text => {
+  try { return window.DOMPurify.sanitize(window.marked.parse(String(text), {gfm: true, breaks: true}), {ADD_ATTR: ['target']}).replace(/<a /g, '<a target="_blank" rel="noopener" '); }
+  catch { return esc(text); }
+};
+async function cdApi(method, path, body) {
+  let res;
+  try { res = await fetch(path, {method, headers: {'Content-Type': 'application/json'}, body: body === undefined ? undefined : JSON.stringify(body)}); }
+  catch { toast('No pude hablar con el edificio.'); throw new Error('network'); }
+  const j = await res.json().catch(() => ({}));
+  if (!res.ok) { toast(j.error || `Error ${res.status}`); throw new Error(j.error || res.status); }
+  return j;
+}
+const CD_DONE = {hecha: '✓ Hecha', cancelada: 'Cancelada', error: '✗ No se pudo', ejecutando: 'Ejecutando…'};
+function cdCard(a) {
+  const pending = a.status === 'pendiente';
+  const btns = pending
+    ? `<div class="row"><button type="button" class="btn primary" data-cd-do="${esc(a.id)}">Hacer</button><button type="button" class="btn" data-cd-edit="${esc(a.id)}" title="Vuelve a poner tu pedido en la caja para que lo cambies">Cambiar</button><button type="button" class="btn" data-cd-no="${esc(a.id)}">Cancelar</button></div>`
+    : `<small>${CD_DONE[a.status] || esc(a.status)}${a.result ? ` · ${esc(a.result)}` : ''}</small>`;
+  return `<div class="cd-card${pending ? '' : ' closed'}" data-status="${esc(a.status)}"><b>${esc(a.summary)}</b>${btns}</div>`;
+}
+function cdRow(m) {
+  const t = hhmm(m.at);
+  if (m.role === 'office') return `<div class="cd-sys${/^✗/.test(m.text) ? ' bad' : ''}"><span>${esc(m.text)}</span><time>${t}</time></div>`;
+  const body = window.marked && window.DOMPurify ? `<div class="t md">${cdHtml(m.text)}</div>` : `<div class="t">${esc(m.text)}</div>`;
+  return `<div class="cd-row ${m.role === 'user' ? 'user' : 'agent'}"><span class="w">${m.role === 'user' ? 'Tú' : 'Coordinador'} · ${t}</span>${body}${(m.actions || []).map(cdCard).join('')}</div>`;
+}
+function cdTokens(c) {
+  const t = c.totals || {}, usd = t.usd ? ` · US$ ${t.usd.toFixed(4)}` : '';
+  const last = c.last ? ` · última: ${c.last.in + c.last.cacheRead + c.last.cacheWrite} entrada, ${c.last.out} salida` : '';
+  return `${t.calls || 0} llamadas · entrada ${(t.in || 0) + (t.cacheRead || 0) + (t.cacheWrite || 0)} · salida ${t.out || 0}${usd}${last}`;
+}
+function cdRender(c) {
+  cdUi.c = c;
+  $('coord-bot').classList.toggle('busy', !!c.busy);
+  const on = c.offices.filter(o => o.running).length;
+  // Fable is for special cases: marked and last (the daemon sorts it last). Default Haiku / Claude Code's own effort.
+  $('cd-model').innerHTML = c.models.map(m => `<option value="${esc(m.value)}" title="${esc(m.description || '')}"${m.value === c.model ? ' selected' : ''}>${esc(m.special ? `${m.label} · caso especial, mucho más caro` : m.label || m.value)}</option>`).join('');
+  $('cd-effort').innerHTML = [`<option value="">El de Claude Code</option>`, ...c.efforts.map(e => `<option value="${esc(e)}"${e === c.effort ? ' selected' : ''}>${esc(e)}</option>`)].join('');
+  $('cd-cost').hidden = c.model === 'haiku';
+  $('cd-cost').textContent = c.models.find(m => m.value === c.model)?.special ? 'Fable: el más caro, caso especial.' : 'Más caro que Haiku.';
+  $('cd-clear').disabled = !!c.busy;
+  $('cd-send').disabled = !!c.busy;
+  $('cd-big').hidden = !c.big;
+  $('cd-tools').innerHTML = `${on} de ${c.offices.length} oficinas en marcha · tokens usados: ${esc(cdTokens(c))}${c.error ? ` · <span class="bad">${esc(c.error)}</span>` : ''}`;
+  // The conversation is repainted only when it changed (so the live text and a selection are not wiped on every poll).
+  const sig = JSON.stringify([c.busy, c.messages.map(m => [m.id, m.old, (m.actions || []).map(a => a.status)])]);
+  if (sig !== cdUi.sig) {
+    cdUi.sig = sig;
+    const stick = cdLog.scrollTop + cdLog.clientHeight >= cdLog.scrollHeight - 60;
+    const old = c.messages.filter(m => m.old), cur = c.messages.filter(m => !m.old);
+    const fold = old.length ? `<details class="cd-old"><summary>Conversación anterior · ${old.length} mensajes, ya no viajan al coordinador</summary>${old.map(cdRow).join('')}</details>` : '';
+    const hint = cur.length ? '' : '<div class="cd-hint">Pregúntale por el edificio («¿qué está bloqueado en todo el edificio?», «¿dónde se trabaja QA-142?») o pídele algo con su oficina («en nr crea una sala para…»). Cada mensaje gasta unos cientos de tokens; abrir esta ventana no gasta nada.</div>';
+    cdLog.innerHTML = `${fold}${hint}${cur.map(cdRow).join('')}<div class="cd-row agent" id="cd-live"${c.busy ? '' : ' hidden'}><span class="w">Coordinador · pensando…</span><div class="t md cd-live"></div></div>`;
+    if (stick) cdLog.scrollTop = cdLog.scrollHeight;
+  }
+  const live = cdLog.querySelector('#cd-live .t');
+  if (live && c.live) {
+    live.innerHTML = cdHtml(c.live);
+    if (cdLog.scrollTop + cdLog.clientHeight >= cdLog.scrollHeight - 60) cdLog.scrollTop = cdLog.scrollHeight;
+  }
+  clearTimeout(cdUi.poll);
+  if (c.busy || cdUi.sending) cdUi.poll = setTimeout(cdLoad, 700);
+}
+async function cdLoad() {
+  try { cdRender(await (await fetch('/api/edificio/coordinador')).json()); } catch { /* sin edificio: no hay nada que pintar */ }
+}
+async function cdOpen() {
+  if (!cdWin.open) cdWin.showModal();
+  await cdMarkdown();
+  await cdLoad();
+  cdLog.scrollTop = cdLog.scrollHeight;
+  cdIn.focus();
+}
+async function cdSend(text) {
+  if (cdUi.sending || !text.trim()) return;
+  cdUi.sending = true;
+  cdIn.value = '';
+  cdGrow();
+  cdLoad(); // starts the poll: the question shows at once and the answer as it is written
+  try { await cdApi('POST', '/api/edificio/coordinador/mensaje', {text}); }
+  catch { if (!cdIn.value) { cdIn.value = text; cdGrow(); } }
+  finally { cdUi.sending = false; await cdLoad(); }
+}
+const cdGrow = () => { cdIn.style.height = 'auto'; cdIn.style.height = `${Math.min(cdIn.scrollHeight + 2, innerHeight * .3)}px`; };
+cdIn.addEventListener('input', cdGrow);
+cdIn.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('cd-form').requestSubmit(); } });
+$('cd-form').addEventListener('submit', e => { e.preventDefault(); cdSend(cdIn.value); });
+$('cd-model').addEventListener('change', async e => { try { await cdApi('POST', '/api/edificio/coordinador/modelo', {model: e.target.value}); } catch { /* toast shown */ } cdLoad(); });
+$('cd-effort').addEventListener('change', async e => { try { await cdApi('POST', '/api/edificio/coordinador/modelo', {effort: e.target.value}); } catch { /* toast shown */ } cdLoad(); });
+$('cd-clear').addEventListener('click', async () => { try { await cdApi('POST', '/api/edificio/coordinador/limpiar'); } catch { /* toast shown */ } cdLoad(); });
+cdWin.addEventListener('click', e => {
+  // Only a click outside the card (the backdrop) closes it, not one on the window's own padding.
+  const r = cdWin.getBoundingClientRect(), out = !NATIVE_LIGHT_DISMISS && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom);
+  if (out || e.target.closest('[data-close]')) cdWin.close();
+});
+cdLog.addEventListener('click', async e => {
+  const b = e.target.closest('[data-cd-do],[data-cd-no],[data-cd-edit]');
+  if (!b) return;
+  const id = b.dataset.cdDo || b.dataset.cdNo || b.dataset.cdEdit;
+  b.disabled = true;
+  try {
+    if (b.hasAttribute('data-cd-edit')) {
+      // The request that led to the card goes back to the box; the card is dropped so it cannot be run by mistake.
+      const msgs = cdUi.c.messages, at = msgs.findIndex(m => (m.actions || []).some(a => a.id === id));
+      const ask = msgs.slice(0, at).reverse().find(m => m.role === 'user');
+      await cdApi('POST', `/api/edificio/coordinador/accion/${id}`, {decision: 'cancelar'});
+      if (ask) { cdIn.value = ask.text; cdGrow(); cdIn.focus(); }
+    } else {
+      cdUi.sending = true; // «Hacer» can take a while (a question to an office coordinator): keep the card state fresh
+      cdLoad();
+      await cdApi('POST', `/api/edificio/coordinador/accion/${id}`, {decision: b.hasAttribute('data-cd-do') ? 'hacer' : 'cancelar'});
+    }
+  } catch { b.disabled = false; }
+  finally { cdUi.sending = false; await cdLoad(); }
+});
+$('coord-bot').addEventListener('click', cdOpen);
+document.addEventListener('keydown', e => {
+  if (e.key.toLowerCase() !== 'o' || e.metaKey || e.ctrlKey || e.altKey || e.isComposing || e.target.closest?.('input, textarea, select, dialog[open]')) return;
+  e.preventDefault();
+  cdOpen();
+});
+
+})();
+</script>
+<script>
+// Version check: the lobby injects <meta name="office-build"> with the build of this page; if the lobby restarts with
+// other files, reload (or offer it while a dialog is open or something is typed). Same rule as web/app/04-conexion.js.
+(() => {
+  const mine = document.querySelector('meta[name=office-build]')?.content;
+  if (!mine) return;
+  const busy = () => !!document.querySelector('dialog[open]') ||
+    [...document.querySelectorAll('textarea, input[type=text], input:not([type])')].some(el => el.value.trim() !== '');
+  const check = async () => {
+    let b;
+    try { b = (await (await fetch('/api/edificio/version', {cache: 'no-store'})).json()).build; } catch { return; }
+    if (!b || b === mine) return;
+    let done = false;
+    try { done = sessionStorage.getItem('office.reloadedFor.edificio') === b; } catch { /* no storage */ }
+    if (!busy() && !done) {
+      try { sessionStorage.setItem('office.reloadedFor.edificio', b); } catch { /* no storage */ }
+      return location.reload();
+    }
+    if (document.getElementById('newver')) return;
+    const d = document.createElement('div');
+    d.id = 'newver';
+    d.style.cssText = 'position:fixed;left:12px;bottom:12px;z-index:9999;padding:6px 10px;border-radius:8px;font:12px system-ui;background:#1b2230;color:#dde;border:1px solid rgba(255,190,80,.6)';
+    d.innerHTML = 'Hay una versión nueva · <button type="button">Recargar</button>';
+    d.querySelector('button').onclick = () => location.reload();
+    document.body.appendChild(d);
+  };
+  setInterval(() => { if (!document.hidden) check(); }, 10000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
 })();
 </script>
 </body>

@@ -36,6 +36,7 @@ test('nombres de los hijos: salen del título, sin tildes ni palabras vacías, y
   assert.equal(equipo.kidName('de la'), '', 'sin palabras útiles no hay nombre');
   assert.equal(equipo.validName(' Mi-Robot '), 'mi-robot');
   assert.equal(equipo.validName('con espacios'), '');
+  assert.equal(equipo.validName('Coordinador'), '', 'reserved for the office coordinator');
 });
 
 test('replaceList y trunc', () => {
@@ -878,4 +879,508 @@ test('cambios: elegir la base, el modo por defecto y el filtro de ruido', async 
     { status: 'A', path: 'b.go', oldPath: '' }
   ]);
   assert.deepEqual([...p.parseNumstat('1\t2\ta.go\0-\t-\t\0old\0new\0')], [['a.go', { add: 1, del: 2 }], ['new', { add: null, del: null }]]);
+});
+
+// ---- message boxes: pure parts of web/app/37-listas-puro.js ----
+async function listsPure() {
+  const vm = await import('node:vm');
+  const src = fs.readFileSync(new URL('../web/app/37-listas-puro.js', import.meta.url), 'utf8');
+  const code = src.slice(src.indexOf('// lists-pure:start'), src.indexOf('// lists-pure:end'));
+  const ctx = vm.createContext({});
+  vm.runInContext(`${code}\nthis.p = { listContinue, listIndent };`, ctx);
+  const plain = f => (...a) => JSON.parse(JSON.stringify(f(...a)));
+  return { listContinue: plain(ctx.p.listContinue), listIndent: plain(ctx.p.listIndent) };
+}
+
+test('message box lists: continue, end, split, number, checkbox, indent and plain lines', async () => {
+  const { listContinue, listIndent } = await listsPure();
+  // bullet at the end of the text
+  assert.deepEqual(listContinue('Pasos:\n- uno', 13), { value: 'Pasos:\n- uno\n- ', caret: 16 });
+  // numbered, keeps the delimiter and the indent
+  assert.deepEqual(listContinue('  3) tres', 9), { value: '  3) tres\n  4) ', caret: 15 });
+  // checkbox: the next one starts empty
+  assert.deepEqual(listContinue('- [x] hecho', 11), { value: '- [x] hecho\n- [ ] ', caret: 18 });
+  // caret in the middle: the rest moves to the new item
+  assert.deepEqual(listContinue('- unodos', 5), { value: '- uno\n- dos', caret: 8 });
+  // empty item: the marker goes away and the list ends
+  assert.deepEqual(listContinue('- uno\n- ', 8), { value: '- uno\n', caret: 6 });
+  assert.deepEqual(listContinue('1. a\n2. \nfin', 8), { value: '1. a\n\nfin', caret: 5 });
+  // not a list, or caret inside the marker: the usual newline
+  assert.equal(listContinue('hola', 4), null);
+  assert.equal(listContinue('- uno', 1), null);
+  // indent and outdent
+  assert.deepEqual(listIndent('- a\n- b', 7, false), { value: '- a\n  - b', caret: 9 });
+  assert.deepEqual(listIndent('- a\n  - b', 9, true), { value: '- a\n- b', caret: 7 });
+  assert.equal(listIndent('- a', 3, true), null);
+  assert.equal(listIndent('- a', 3, false), null); // nothing above to nest under
+  // numbered: nests with three spaces and restarts at 1, comes back following its level
+  assert.deepEqual(listIndent('1. uno\n2. dos', 13, false), { value: '1. uno\n   1. dos', caret: 16 });
+  assert.deepEqual(listIndent('1. uno\n   1. a\n   2. b', 22, true), { value: '1. uno\n   1. a\n2. b', caret: 19 });
+  // skips the nested items of the sibling above
+  assert.deepEqual(listIndent('- a\n  - x\n- b', 13, false), { value: '- a\n  - x\n  - b', caret: 15 });
+  assert.equal(listIndent('texto', 2, false), null);
+});
+
+test('message box highlight: same characters as typed, colored markers, escaped HTML and a trailing space', async () => {
+  const vm = await import('node:vm');
+  const src = fs.readFileSync(new URL('../web/app/37-listas-puro.js', import.meta.url), 'utf8');
+  const ctx = vm.createContext({});
+  vm.runInContext(`${src.slice(src.indexOf('// lists-pure:start'), src.indexOf('// lists-pure:end'))}\nthis.h = mdHighlight;`, ctx);
+  const h = ctx.h;
+  const text = '# Título\nPasos:\n- uno **ojo**\n  1. `npm test` <b>\n- [ ] caja\n> cita\n';
+  const html = h(text);
+  // the visible characters are exactly the typed ones plus the trailing space
+  const plain = html.replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+  assert.equal(plain, `${text} `);
+  assert.match(html, /<span class="hl-h"># Título<\/span>/);
+  assert.match(html, /^<span class="hl-h">.*\nPasos:\n<span class="hl-m">-<\/span> uno <span class="hl-b">\*\*ojo\*\*<\/span>/s);
+  assert.match(html, /\n {2}<span class="hl-m">1\.<\/span> <span class="hl-c">`npm test`<\/span> &lt;b&gt;\n/);
+  assert.match(html, /<span class="hl-m">-<\/span> <span class="hl-m">\[ \] <\/span>caja/);
+  assert.match(html, /<span class="hl-m">&gt; <\/span>cita/);
+  assert.equal(h(''), ' ');
+  assert.equal(h('a - b'), 'a - b ');
+});
+
+/* ---------- coordinador (puro) ---------- */
+const coordPuro = await import('../daemon/lib/coordinador-puro.mjs');
+
+const coordState = () => ({
+  officeName: 'nr',
+  maxRobots: 3,
+  robots: [
+    { name: 'rex', state: 'working', title: 'QA-142 revisar PR', label: 'x', place: { type: 'desk' }, request: { text: 'revisa QA-142 en nr-qa' }, activity: 'Bash: make test' },
+    { name: 'nova', state: 'input', needsPermission: true, title: 'Otra cosa', place: { type: 'room', sala: 's1' } },
+    { name: 'bolt', state: 'working', stalled: new Date().toISOString(), clashes: [{ file: 'a.go', with: ['rex'] }], place: { type: 'desk' } },
+    { name: 'kiro', state: 'done', consoleLost: true, place: { type: 'desk' } }
+  ],
+  salas: [{ id: 's1', name: 'Épica QA', key: 'QA-142', roster: [{ name: 'nova', state: 'working' }], thread: [{ text: 'hola' }] }],
+  routines: [{ name: 'PRs de nr', type: 'watch', schedule: { mode: 'every', everyMin: 15 }, nextAt: Date.now() + 60000 }],
+  dormidos: [{ name: 'lara', condText: 'despierta 28-nov 09:00' }],
+  inbox: [{ status: 'nuevo' }, { status: 'visto' }]
+});
+
+test('coordinator: the summary has robots, blocks, salas, routines, sleepers and inbox', () => {
+  const t = coordPuro.summarizeState(coordState());
+  for (const s of ['rex [trabajando]', 'espera un permiso', 'estancado desde', 'choque en a.go con rex', 'consola caída', 'Épica QA', 'PRs de nr', 'lara', '1 documentos nuevos'])
+    assert.ok(t.includes(s), `falta «${s}»`);
+  assert.ok(t.length <= coordPuro.STATE_CAP);
+});
+
+test('coordinator: the summary is capped and a named robot or ticket comes in full', () => {
+  const st = coordState();
+  for (let i = 0; i < 80; i++)
+    st.robots.push({ name: `r${i}`, state: 'working', title: `Tarea larga ${'x'.repeat(80)} ${i}`, request: { text: 'y'.repeat(300) }, place: { type: 'desk' } });
+  const plain = coordPuro.summarizeState(st, 'hola');
+  assert.ok(plain.length <= coordPuro.STATE_CAP);
+  assert.match(plain, /\(\+\d+ más/);
+  const asked = coordPuro.summarizeState(st, '¿cómo va r70?');
+  assert.ok(asked.includes('encargo:') && /- r70 \[/.test(asked), 'el robot nombrado entra completo');
+  assert.ok(coordPuro.summarizeState(st, 'estado de qa-142').includes('encargo: revisa QA-142'), 'un ticket nombrado trae sus robots completos');
+});
+
+test('coordinator: history keeps the last 6 exchanges within ~3000 chars', () => {
+  const msgs = [];
+  for (let i = 0; i < 10; i++) msgs.push({ role: 'user', text: `pregunta ${i}` }, { role: 'assistant', text: `respuesta ${i}` });
+  const h = coordPuro.trimHistory(msgs);
+  assert.ok(!h.includes('pregunta 3') && h.includes('pregunta 4') && h.includes('respuesta 9'));
+  const big = [{ role: 'user', text: 'a'.repeat(5000) }, { role: 'assistant', text: 'fin' }];
+  const t = coordPuro.trimHistory(big);
+  assert.ok(t.length <= 3100 && t.endsWith('fin'));
+  assert.equal(coordPuro.trimHistory([]), '');
+  const acted = coordPuro.trimHistory([{ role: 'user', text: 'x' }, { role: 'assistant', text: 'ok', actions: [{ summary: 'Despertar a lara', status: 'hecha' }] }, { role: 'office', text: '✓ listo' }]);
+  assert.ok(acted.includes('orden propuesta: Despertar a lara · hecha') && acted.includes('Oficina: ✓ listo'));
+});
+
+test('coordinator: parseReply splits the text from the accion blocks', () => {
+  const r = coordPuro.parseReply('Listo.\n```accion\n{"tipo":"baja","robot":"rex"}\n```\nConfirma.\n```accion\nno es json\n```');
+  assert.equal(r.text, 'Listo.\n\nConfirma.');
+  assert.deepEqual(r.actions, [{ tipo: 'baja', robot: 'rex' }]);
+  assert.equal(r.errors.length, 1);
+  assert.deepEqual(coordPuro.parseReply('solo texto').actions, []);
+});
+
+test('coordinator: validateAction checks shape, robots, names and the cap', () => {
+  const ctx = { robots: ['rex', 'nova'], salas: [{ id: 's1', name: 'Épica QA' }], dormidos: ['lara'], maxRobots: 2, active: 2 };
+  const v = a => coordPuro.validateAction(a, ctx);
+  assert.equal(v({ tipo: 'baja', robot: 'rex' }).ok, true);
+  assert.match(v({ tipo: 'baja', robot: 'zzz' }).error, /No hay un robot/);
+  assert.match(v({ tipo: 'volar' }).error, /desconocido/);
+  assert.equal(v({ tipo: 'sala', nombre: 'Épica', clave: 'qa-142' }).action.clave, 'QA-142');
+  assert.match(v({ tipo: 'sala', nombre: 'x', clave: 'malo' }).error, /Clave/);
+  const e = v({ tipo: 'encargo', texto: 'haz algo', sala: 'épica qa', modelo: 'sonnet' });
+  assert.equal(e.action.sala, 's1');
+  assert.match(e.action.summary, /esperará en la puerta/, 'oficina llena: avisa en la tarjeta');
+  assert.match(v({ tipo: 'encargo', texto: 'x', nombre: 'Mal Nombre' }).error, /Nombre inválido/);
+  assert.match(v({ tipo: 'encargo', texto: 'x', nombre: 'rex' }).error, /Ya existe/);
+  assert.match(v({ tipo: 'encargo', texto: 'x', modelo: 'gpt' }).error, /Modelo/);
+  assert.equal(v({ tipo: 'rutina', texto: 'revisa', cadaMin: 30 }).ok, true);
+  assert.equal(v({ tipo: 'rutina', texto: 'revisa', hora: '8:00' }).action.hora, '08:00');
+  assert.equal(v({ tipo: 'rutina', texto: 'revisa' }).ok, false);
+  assert.equal(v({ tipo: 'dormir', robot: 'rex', hasta: '09:00' }).ok, true);
+  assert.equal(v({ tipo: 'dormir', sala: 's1', manual: true }).ok, true);
+  assert.equal(v({ tipo: 'dormir', robot: 'rex', sala: 's1', manual: true }).ok, false);
+  assert.equal(v({ tipo: 'dormir', robot: 'rex' }).ok, false);
+  assert.equal(v({ tipo: 'despertar', robot: 'lara' }).ok, true);
+  assert.match(v({ tipo: 'despertar', robot: 'rex' }).error, /no está dormido/);
+});
+
+test('coordinator: no action may target the coordinator itself', () => {
+  const ctx = { robots: ['rex', 'coordinador'], salas: [], dormidos: ['coordinador'] };
+  for (const a of [
+    { tipo: 'baja', robot: 'coordinador' },
+    { tipo: 'baja', robot: 'Coordinator' },
+    { tipo: 'dormir', robot: 'coordinador', manual: true },
+    { tipo: 'despertar', robot: 'coordinador' },
+    { tipo: 'encargo', texto: 'x', nombre: 'coordinador' },
+    { tipo: 'sala', nombre: 'Coordinador' }
+  ]) {
+    const r = coordPuro.validateAction(a, ctx);
+    assert.equal(r.ok, false, JSON.stringify(a));
+    assert.match(r.error, /coordinador/i);
+  }
+});
+
+test('coordinator: streamEvent reads deltas, whole messages and the result line', () => {
+  const s = coordPuro.streamEvent;
+  assert.deepEqual(s('{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"ho"}}}'), { delta: 'ho' });
+  assert.deepEqual(s('{"type":"assistant","message":{"content":[{"type":"text","text":"hola"}]}}'), { text: 'hola' });
+  const r = s('{"type":"result","subtype":"success","result":"hola","usage":{"input_tokens":700,"output_tokens":40,"cache_read_input_tokens":5},"total_cost_usd":0.0002}').result;
+  assert.deepEqual([r.text, r.in, r.out, r.cacheRead, r.usd, r.error], ['hola', 700, 40, 5, 0.0002, '']);
+  assert.match(s('{"type":"result","subtype":"error_max_turns","is_error":true}').result.error, /error/);
+  assert.equal(s('no json'), null);
+  assert.equal(s('{"type":"system"}'), null);
+});
+
+test('building coordinator: an action needs an existing, running office and is checked with that office rules', () => {
+  const ctx = { robots: ['rex'], salas: [{ id: 's1', name: 'Épica QA' }], dormidos: [], maxRobots: 3, active: 0 };
+  const offices = { nr: ctx, legacy: null };
+  const v = coordPuro.validateBuildingAction({ tipo: 'sala', oficina: 'NR', nombre: 'Nueva' }, offices);
+  assert.ok(v.ok);
+  assert.equal(v.action.oficina, 'nr');
+  assert.match(v.action.summary, /^En «nr»: Crear la sala «Nueva»/);
+  const bad = (raw, re) => {
+    const r = coordPuro.validateBuildingAction(raw, offices);
+    assert.ok(!r.ok);
+    assert.match(r.error, re);
+  };
+  bad({ tipo: 'sala', nombre: 'X' }, /¿en qué oficina\?.*nr, legacy/);
+  bad({ tipo: 'sala', oficina: 'fantasma', nombre: 'X' }, /No hay una oficina «fantasma»/);
+  bad({ tipo: 'sala', oficina: '../x', nombre: 'X' }, /No hay una oficina/);
+  bad({ tipo: 'sala', oficina: 'legacy', nombre: 'X' }, /detenida/);
+  bad({ tipo: 'baja', oficina: 'nr', robot: 'ghost' }, /En «nr»: No hay un robot llamado ghost/);
+  bad({ tipo: 'dormir', oficina: 'nr', robot: 'coordinador', manual: true }, /coordinador no puede ser el objetivo/);
+  bad({ tipo: 'nada', oficina: 'nr' }, /Tipo de orden desconocido/);
+  const q = coordPuro.validateBuildingAction({ tipo: 'preguntar', oficina: 'nr', texto: '¿cómo vas?' }, offices);
+  assert.ok(q.ok);
+  assert.match(q.action.summary, /Preguntarle al coordinador de «nr».*extra/);
+  assert.ok(!coordPuro.validateBuildingAction({ tipo: 'preguntar', oficina: 'nr' }, offices).ok, 'the question is required');
+  assert.ok(!coordPuro.validateAction({ tipo: 'preguntar', texto: 'x' }, ctx).ok, 'an office coordinator never asks another office');
+});
+
+test('building coordinator: summaries are joined under the total, favouring the office the question names', () => {
+  const sum = n => `Oficina «${n}» · 1/1 · 3 robots\nROBOTS (400)\n${Array.from({ length: 400 }, (_, i) => `- r${i} [trabajando] · tickets QA-${i}`).join('\n')}`;
+  const caps = coordPuro.allocateCaps(['nr', 'legacy', 'otra'], 'qué hay en nr');
+  assert.ok(caps.nr > caps.legacy && caps.legacy === caps.otra, 'the named office asks for more');
+  assert.ok(Object.values(caps).every(c => c >= 1200 && c <= coordPuro.STATE_CAP));
+  const list = [
+    { name: 'nr', text: sum('nr') },
+    { name: 'legacy', text: sum('legacy') },
+    { name: 'vieja', text: '', note: 'está detenida' }
+  ];
+  const m = coordPuro.mergeSummaries(list, 'qué hay en nr');
+  assert.ok(m.length <= coordPuro.BUILDING_CAP, `${m.length} chars`);
+  assert.match(m, /Oficina «vieja»: está detenida\./);
+  const [a, b] = m.split('\n\n');
+  assert.ok(a.length > b.length, 'nr keeps more than legacy');
+  assert.match(a, /^Oficina «nr»/m);
+  assert.match(b, /recortado/);
+  // small summaries pass through untouched, and an office that needs little gives its room back
+  const small = [{ name: 'a', text: 'Oficina «a» · poco' }, { name: 'b', text: sum('b') }];
+  const out = coordPuro.mergeSummaries(small, '');
+  assert.ok(out.startsWith('Oficina «a» · poco\n\n'));
+  assert.ok(out.length > coordPuro.BUILDING_CAP - 100, 'the big one got the room the small one left');
+  // a ticket that shows in one office summary makes that office the focus
+  assert.ok(coordPuro.officeFocused('¿dónde va QA-7?', 'legacy', '- r1 [x] · tickets QA-7'));
+  assert.ok(coordPuro.officeFocused('¿y rex?', 'legacy', '- rex [trabajando]'));
+  assert.ok(!coordPuro.officeFocused('¿y nova?', 'legacy', '- rex [trabajando]'));
+});
+
+test('building coordinator: buildPrompt names the building state block', () => {
+  assert.match(coordPuro.buildPrompt({ state: 'E', question: 'Q', label: 'Estado del edificio ahora' }), /\[Estado del edificio ahora\]/);
+  assert.match(coordPuro.buildPrompt({ state: 'E', question: 'Q' }), /\[Estado de la oficina ahora\]/);
+});
+
+test('office page under the building: rebase() prefixes only absolute paths, per location', async () => {
+  const vm = await import('node:vm');
+  const src = fs.readFileSync(new URL('../web/app/01-base.js', import.meta.url), 'utf8');
+  const code = src.slice(src.indexOf('// rebase-pure:start'), src.indexOf('// rebase-pure:end'));
+  const load = pathname => {
+    const ctx = vm.createContext({ location: { pathname } });
+    vm.runInContext(`${code}\nthis.r = { rebase, OFFICE_PREFIX, IN_BUILDING, OFFICE_KEY };`, ctx);
+    return ctx.r;
+  };
+  const own = load('/');
+  assert.deepEqual([own.OFFICE_PREFIX, own.IN_BUILDING, own.OFFICE_KEY], ['', false, '']);
+  assert.equal(own.rebase('/api/events'), '/api/events');
+  const inB = load('/o/nr/');
+  assert.deepEqual([inB.OFFICE_PREFIX, inB.IN_BUILDING, inB.OFFICE_KEY], ['/o/nr', true, 'nr']);
+  assert.equal(inB.rebase('/api/doc?path=%2Fx'), '/o/nr/api/doc?path=%2Fx');
+  assert.equal(inB.rebase('http://127.0.0.1:4700/api/offices'), 'http://127.0.0.1:4700/api/offices', 'absolute URLs are untouched');
+  assert.equal(inB.rebase('//cdn.example/x.js'), '//cdn.example/x.js', 'protocol-relative are untouched');
+  assert.equal(inB.rebase('relative/x'), 'relative/x');
+  assert.equal(load('/o/legacy-2/index').OFFICE_KEY, 'legacy-2');
+});
+
+test('office page under the building: no unprefixed absolute URL can reach the browser from web/', () => {
+  const dir = new URL('../web/app/', import.meta.url);
+  const strip = s => s.replace(/^\s*\/\/.*$/gm, '');
+  const html = fs.readFileSync(new URL('../web/index.html', import.meta.url), 'utf8');
+  // The static tags are relative so they resolve under /o/<name>/ and at /.
+  assert.deepEqual(html.match(/(?:src|href)="\/(?!\/)[^"]*"/g) || [], [], 'index.html tags must be relative');
+  for (const f of fs.readdirSync(dir).filter(x => x.endsWith('.js'))) {
+    const code = strip(fs.readFileSync(new URL(f, dir), 'utf8'));
+    // fetch / EventSource are shadowed in 01-base.js (they rebase); bypassing the shadow would skip the prefix.
+    if (f !== '01-base.js') assert.equal(/\b(window|globalThis|self)\s*\.\s*(fetch|EventSource)\b/.test(code), false, `${f} bypasses the shadowed fetch/EventSource`);
+    // Markup and navigation cannot go through the shadow: an absolute path there must be wrapped in rebase().
+    assert.deepEqual(code.match(/(?:href|src|action)=["']\/(?!\/)[^"']*["']/g) || [], [], `${f}: absolute href/src in markup`);
+    assert.deepEqual(code.match(/(?:location\.href\s*=|window\.open\(|location\.(?:assign|replace)\()\s*[`'"]\/(?!\/)/g) || [], [], `${f}: absolute navigation`);
+    assert.deepEqual(code.match(/\.(?:href|src)\s*=\s*[`'"]\/(?!\/)/g) || [], [], `${f}: absolute href/src assignment`);
+  }
+  const base = fs.readFileSync(new URL('01-base.js', dir), 'utf8');
+  assert.match(base, /const fetch = /);
+  assert.match(base, /const EventSource = /);
+});
+
+test('notebook: room notes are private to their room and come first in that room search', async () => {
+  const m = await import('../daemon/lib/memoria.mjs');
+  const note = (id, alcance, titulo) => ({ id, alcance, titulo, tema: 'merge', cuerpo: 'fusionar con admin', enlaza: [] });
+  const notes = [note('a', 'oficina', 'Merge general'), note('b', 'sala:s1', 'Merge de la sala uno'), note('c', 'sala:s2', 'Merge de la sala dos')];
+  assert.deepEqual(m.search(notes, 'merge').map(n => n.id), ['a'], 'no room: room notes stay out');
+  assert.deepEqual(m.search(notes, 'merge', 5, [], 's1').map(n => n.id), ['b', 'a'], 'its own room first, other rooms never');
+  assert.deepEqual(m.search(notes, 'merge', 5, [], 's2').map(n => n.id), ['c', 'a']);
+  assert.equal(m.salaOf(notes[1]), 's1');
+  assert.equal(m.salaOf(notes[0]), '');
+});
+
+test('notebook: a proposal keeps its origin (al despedirse) through the file format', async () => {
+  const m = await import('../daemon/lib/memoria.mjs');
+  const n = m.buildNote({ titulo: 'T', hecho: 'Un hecho.', origen: m.ORIGIN_DISMISSAL, alcance: 'sala:abc' }, '2026-11-30');
+  assert.equal(n.meta.origen, 'al despedirse');
+  const text = m.serializeNote(n.meta, n.body);
+  assert.match(text, /^origen: al despedirse$/m);
+  assert.equal(m.parseNote(text).meta.origen, 'al despedirse');
+  assert.equal(m.buildNote({ titulo: 'T', hecho: 'Un hecho.' }, '2026-11-30').meta.origen, undefined);
+});
+
+test('notebook: only the dismissal request for an active robot asks for notes', async () => {
+  const { SUMMARY_ASK, SUMMARY_ASK_NOTES } = await import('../daemon/lib/turno.mjs');
+  assert.doesNotMatch(SUMMARY_ASK, /memoria proponer/);
+  assert.match(SUMMARY_ASK_NOTES, /de 0 a 2 notas con `[^`]*memoria proponer`/);
+  assert.match(SUMMARY_ASK_NOTES, /super resumen/);
+  assert.ok(SUMMARY_ASK_NOTES.length - SUMMARY_ASK.length < 400, 'the added paragraph stays short');
+});
+
+/* ---------- models and effort per account ---------- */
+const FABLE = [{ value: 'claude-fable-5-2[1m]', label: 'Fable', description: 'Fable 5.2 · Most capable…' }];
+const writePrincipal = content => {
+  fs.mkdirSync(process.env.OFFICE_PRINCIPAL_DIR, { recursive: true });
+  const file = path.join(process.env.OFFICE_PRINCIPAL_DIR, '.claude.json');
+  if (content === null) fs.rmSync(file, { force: true });
+  else fs.writeFileSync(file, typeof content === 'string' ? content : JSON.stringify(content));
+};
+
+test('models: the base three always exist; extra ones come from additionalModelOptionsCache with an alias when bare', async () => {
+  const modelos = await import('../daemon/lib/modelos.mjs');
+  const { parseModels, pickModel, listOf } = await import('../daemon/lib/modelos-puro.mjs');
+  const extra = parseModels({ additionalModelOptionsCache: FABLE });
+  assert.deepEqual(
+    listOf(extra).map(m => m.value),
+    ['opus', 'sonnet', 'haiku', 'fable']
+  );
+  assert.match(listOf(extra).at(-1).description, /Fable 5\.2/);
+  assert.equal(pickModel('FABLE', extra), 'fable');
+  assert.equal(pickModel('claude-fable-5-2[1m]', extra), 'fable', 'the full name maps to the listed value');
+  assert.equal(pickModel('gpt-9', extra), '');
+  // a labelled-differently entry keeps its full name; duplicates and unsafe values are dropped
+  const odd = parseModels({
+    additionalModelOptionsCache: [
+      { value: 'claude-opus-4-1', label: 'Opus 4.1' },
+      { value: 'claude-opus-4-1', label: 'Opus 4.1 again' },
+      { value: '--dangerously-skip-permissions', label: 'x' },
+      { value: 'a b', label: 'x' },
+      { value: 'x;rm -rf', label: 'x' },
+      null
+    ]
+  });
+  assert.deepEqual(
+    odd.map(m => m.value),
+    ['claude-opus-4-1']
+  );
+  assert.equal(pickModel('claude-opus-4-1', odd), 'claude-opus-4-1');
+  assert.equal(pickModel('--effort', odd), '');
+  assert.equal(modelos.EFFORTS.join(), 'low,medium,high,xhigh,max');
+  assert.equal(modelos.normEffort(' High '), 'high');
+  assert.equal(modelos.normEffort('ultra'), '');
+});
+
+test('models: modelsOf reads the principal .claude.json and tolerates a missing, broken or key-less file', async () => {
+  const modelos = await import('../daemon/lib/modelos.mjs');
+  const values = () => modelos.modelsOf('').map(m => m.value).join();
+  writePrincipal(null);
+  modelos.clearModelCache();
+  assert.equal(values(), 'opus,sonnet,haiku', 'absent file');
+  writePrincipal('{ not json');
+  modelos.clearModelCache();
+  assert.equal(values(), 'opus,sonnet,haiku', 'broken file');
+  writePrincipal({ projects: {} });
+  modelos.clearModelCache();
+  assert.equal(values(), 'opus,sonnet,haiku', 'no key');
+  writePrincipal({ additionalModelOptionsCache: FABLE, projects: { x: 1 } });
+  modelos.clearModelCache();
+  assert.equal(values(), 'opus,sonnet,haiku,fable');
+  assert.equal(modelos.normModelFor('fable', ''), 'fable');
+  assert.equal(modelos.normModelAny('fable'), 'fable');
+  assert.equal(modelos.normModelAny('--model'), '');
+  assert.ok(fs.readFileSync(path.join(process.env.OFFICE_PRINCIPAL_DIR, '.claude.json'), 'utf8').includes('"projects"'), 'never rewritten');
+});
+
+test('robotFlags: --model and --effort come only from the account list and fixed levels, never injectable', async () => {
+  const turno = await import('../daemon/lib/turno.mjs');
+  const modelos = await import('../daemon/lib/modelos.mjs');
+  writePrincipal({ additionalModelOptionsCache: FABLE });
+  modelos.clearModelCache();
+  const flags = r => turno.robotFlags(r).filter(f => !f.startsWith('--disallowedTools'));
+  assert.deepEqual(flags({ modelPick: 'fable', effortPick: 'high' }), ['--model', 'fable', '--effort', 'high']);
+  assert.deepEqual(flags({ modelPick: 'Sonnet' }), ['--model', 'sonnet']);
+  assert.deepEqual(flags({ effortPick: 'max' }), ['--effort', 'max']);
+  assert.deepEqual(flags({}), []);
+  assert.deepEqual(flags({ modelPick: '--dangerously-skip-permissions', effortPick: 'high --foo' }), []);
+  assert.deepEqual(flags({ modelPick: 'sonnet; touch x', effortPick: '--model' }), []);
+  // a model the robot's account does not offer is dropped (the account may have changed after a quota switch)
+  writePrincipal(null);
+  modelos.clearModelCache();
+  assert.deepEqual(flags({ modelPick: 'fable', effortPick: 'low' }), ['--effort', 'low']);
+  assert.equal(turno.normModel('fable'), '', 'no account lists it');
+  assert.equal(turno.normEffort('xhigh'), 'xhigh');
+});
+
+test('context window: Fable 5.x and any [1m] model count 1 M', async () => {
+  const estado = await import('../daemon/lib/estado.mjs');
+  const r = model => ({ model, msgUsage: new Map([['m', { input_tokens: 100000 }]]) });
+  assert.equal(estado.ctxOf(r('claude-fable-5-2[1m]')).window, 1000000);
+  assert.equal(estado.ctxOf(r('claude-haiku-4-5')).window, 200000);
+});
+
+test('coordinator: an encargo model must be on the offered list and the effort one of the fixed levels', () => {
+  const ctx = { robots: [], salas: [], models: ['opus', 'sonnet', 'haiku', 'fable'] };
+  const v = a => coordPuro.validateAction({ tipo: 'encargo', texto: 'x', ...a }, ctx);
+  const ok = v({ modelo: 'Fable', esfuerzo: 'High' });
+  assert.equal(ok.action.modelo, 'fable');
+  assert.equal(ok.action.esfuerzo, 'high');
+  assert.match(ok.action.summary, /fable/);
+  assert.match(v({ modelo: 'gpt' }).error, /Modelo/);
+  assert.match(v({ esfuerzo: 'ultra' }).error, /Esfuerzo/);
+  assert.equal(coordPuro.validateAction({ tipo: 'encargo', texto: 'x', modelo: 'fable' }, { robots: [], salas: [] }).ok, false, 'without a list only the base three');
+  const p = coordPuro.buildPrompt({ history: '', state: 'S', question: 'q', models: ['haiku', 'fable'] });
+  assert.match(p, /Modelos disponibles para los encargos: haiku, fable\. Esfuerzos: low, medium, high, xhigh, max/);
+});
+
+test('born: a relay keeps the old birth data, junk falls back to the fresh record', async () => {
+  const { bornOf } = await import('../daemon/lib/turno.mjs');
+  const fresh = { ai: 'claude', account: 'b', model: 'sonnet', effort: 'low', at: 5 };
+  assert.deepEqual(bornOf(undefined, fresh), fresh);
+  assert.deepEqual(bornOf('x', fresh), fresh);
+  const old = { ai: 'gemini', account: 'principal', model: 'fable', effort: 'high', seen: 'claude-fable-5-2[1m]', at: 1 };
+  assert.deepEqual(bornOf(old, fresh), { ...old, account: 'principal' });
+  assert.deepEqual(bornOf({ ai: 'x', effort: 'ultra' }, fresh), { ai: 'claude', account: '', model: '', effort: '', at: 5 });
+});
+
+/* ---------- version of the pages (reload after a restart) ---------- */
+test('page version: build hash is stable and differs per page', async () => {
+  const { buildOf, versionOf, BOOT_ID } = await import('../daemon/lib/version.mjs');
+  assert.match(buildOf('web'), /^[0-9a-f]{12}$/);
+  assert.equal(buildOf('web'), buildOf('web'));
+  assert.notEqual(buildOf('web'), buildOf('edificio'));
+  assert.deepEqual(versionOf('web'), { boot: BOOT_ID, build: buildOf('web') });
+});
+
+test('page version: the client compares builds and decides between reload and banner', async () => {
+  const vm = await import('node:vm');
+  const src = fs.readFileSync(new URL('../web/app/04-conexion.js', import.meta.url), 'utf8');
+  const code = src.slice(src.indexOf('// version-pure:start'), src.indexOf('// version-pure:end'));
+  const ctx = vm.createContext({});
+  vm.runInContext(`${code}\nthis.p = { buildChanged, reloadAction };`, ctx);
+  const { buildChanged, reloadAction } = ctx.p;
+  assert.equal(buildChanged('aaa', 'aaa'), false);
+  assert.equal(buildChanged('aaa', 'bbb'), true);
+  assert.equal(buildChanged('aaa', undefined), false, 'an old daemon sends no build: nothing to compare');
+  assert.equal(buildChanged('', 'bbb'), false);
+  assert.equal(reloadAction({ typing: false, modalOpen: false, alreadyReloaded: false }), 'reload');
+  assert.equal(reloadAction({ typing: true, modalOpen: false, alreadyReloaded: false }), 'banner');
+  assert.equal(reloadAction({ typing: false, modalOpen: true, alreadyReloaded: false }), 'banner');
+  assert.equal(reloadAction({ typing: false, modalOpen: false, alreadyReloaded: true }), 'banner', 'no reload loop for the same build');
+});
+
+/* ---------- hot model and effort change ---------- */
+test('hot change: parseLive validates model and effort, liveCommands builds the lines', async () => {
+  const { parseLive, liveCommands } = await import('../daemon/lib/modelo-vivo-puro.mjs');
+  const norm = v => (['opus', 'sonnet', 'haiku', 'fable'].includes(String(v).toLowerCase()) ? String(v).toLowerCase() : '');
+  assert.deepEqual(parseLive({ modelo: 'Sonnet' }, norm), { model: 'sonnet' });
+  assert.deepEqual(parseLive({ esfuerzo: ' HIGH ' }, norm), { effort: 'high' });
+  assert.deepEqual(parseLive({ model: 'opus', effort: 'max' }, norm), { model: 'opus', effort: 'max' });
+  assert.match(parseLive({}, norm).error, /Indica un modelo/);
+  assert.match(parseLive({ modelo: '  ', esfuerzo: '' }, norm).error, /Indica un modelo/);
+  assert.match(parseLive({ modelo: 'gpt-9' }, norm).error, /no disponible/);
+  assert.match(parseLive({ modelo: '--x; rm -rf' }, norm).error, /no disponible/);
+  assert.match(parseLive({ esfuerzo: 'ultra' }, norm).error, /Esfuerzo inválido/);
+  assert.match(parseLive({ modelo: 'opus', esfuerzo: 'x\n/clear' }, norm).error, /Esfuerzo inválido/);
+  assert.deepEqual(liveCommands({ model: 'opus', effort: 'low' }), ['/model opus', '/effort low']);
+  assert.deepEqual(liveCommands({ effort: 'high' }), ['/effort high']);
+  assert.deepEqual(liveCommands({}), []);
+});
+
+test('hot change: only a robot waiting with nothing in the middle takes the command', async () => {
+  const { liveReady, refusalAfter } = await import('../daemon/lib/modelo-vivo-puro.mjs');
+  assert.equal(liveReady({ state: 'done' }), true);
+  assert.equal(liveReady({ state: 'idle' }), true);
+  assert.equal(liveReady({ state: 'input' }), true);
+  assert.equal(liveReady({ state: 'input', needsPermission: true }), false);
+  assert.equal(liveReady({ state: 'input', ask: { id: 1 } }), false);
+  assert.equal(liveReady({ state: 'input', hold: { id: 1 } }), false);
+  assert.equal(liveReady({ state: 'working' }), false);
+  assert.equal(liveReady({ state: 'delegating' }), false);
+  assert.equal(liveReady({ state: 'done', pendingSubs: 2 }), false);
+  assert.equal(liveReady({ state: 'done', summaryPending: true }), false);
+  assert.equal(liveReady({ state: 'done', consoleLost: true }), false);
+  // A refusal printed under the command is found; a clean screen or a missing echo gives ''.
+  assert.match(refusalAfter('> /model nope\n  Model "nope" not found\n> ', '/model nope'), /not found/);
+  assert.equal(refusalAfter('> /model opus\n  Set model to Opus\n> ', '/model opus'), '');
+  assert.equal(refusalAfter('nothing here', '/model opus'), '');
+});
+
+test('coordinator: modelo-robot is checked and softened like an encargo', async () => {
+  const p = await import('../daemon/lib/coordinador-puro.mjs');
+  const ctx = { robots: ['lara'], models: ['opus', 'sonnet', 'haiku', 'fable'] };
+  const ok = p.validateAction({ tipo: 'modelo-robot', robot: 'lara', modelo: 'sonnet', esfuerzo: 'high' }, ctx);
+  assert.equal(ok.ok, true);
+  assert.match(ok.action.summary, /modelo sonnet y esfuerzo high de lara/);
+  assert.equal(p.validateAction({ tipo: 'modelo-robot', robot: 'lara' }, ctx).ok, false);
+  assert.match(p.validateAction({ tipo: 'modelo-robot', robot: 'nadie', modelo: 'opus' }, ctx).error, /No hay un robot/);
+  assert.match(p.validateAction({ tipo: 'modelo-robot', robot: 'lara', modelo: 'gpt' }, ctx).error, /Modelo desconocido/);
+  assert.match(p.validateAction({ tipo: 'modelo-robot', robot: 'lara', esfuerzo: 'ultra' }, ctx).error, /Esfuerzo desconocido/);
+  // Fable and max only when the boss named them
+  const raw = { tipo: 'modelo-robot', robot: 'lara', modelo: 'fable', esfuerzo: 'max' };
+  const soft = p.softenAction(raw, 'pon a lara más potente');
+  assert.equal(soft.action.modelo, undefined);
+  assert.equal(soft.action.esfuerzo, undefined);
+  assert.equal(soft.notes.length, 2);
+  assert.deepEqual(p.softenAction(raw, 'pon a lara en fable con esfuerzo máximo').action, raw);
+});
+
+test('page: no <select> carries data-pick (a click on [data-pick] opens that robot and leaves the panel)', () => {
+  const dir = new URL('../web/app/', import.meta.url);
+  for (const f of fs.readdirSync(dir).filter(n => n.endsWith('.js'))) {
+    const src = fs.readFileSync(new URL(f, dir), 'utf8');
+    assert.doesNotMatch(src, /<select[^>]*data-pick=/, f);
+  }
 });

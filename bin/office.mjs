@@ -22,6 +22,10 @@
 //   office dormir [<robot>] --hasta "<ISO|HH:MM>" | --manual | --pr <repo#123|url> --evento merged|approved|checks_ok|checks_fail|comment|changes|closed
 //         | --nexus <KEY> [--estado <estado|any|completed>]   [--mensaje "…"]   manda a dormir (sin nombre, el robot que lo corre)
 //   office despertar <robot> ["mensaje extra"]  lo despierta ya     ·   office dormidos   lista los dormidos
+//   office robot <robot> [--modelo <alias|nombre>] [--esfuerzo low|medium|high|xhigh|max] [--oficina <nombre>]   cambia su modelo o esfuerzo sin relevarlo
+//   office coord <oficina> "<pregunta>"         le pregunta al coordinador de la oficina (una llamada claude -p, sin consola)
+//         [--hacer <id> | --cancelar <id>]      confirma o cancela una orden que propuso
+//   office coord edificio "<pregunta>"          lo mismo con el coordinador del edificio (todas las oficinas; el edificio debe estar encendido)
 //
 // Registro: ~/.agent-office/oficinas/<nombre>/office.json (AGENT_OFFICE_HOME cambia ~/.agent-office).
 // Los datos de la oficina viven en esa misma carpeta, salvo que office.json diga otra en «data»
@@ -33,6 +37,8 @@ import net from 'node:net';
 import http from 'node:http';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { createBuildingCoordinator } from '../daemon/lib/coordinador-edificio.mjs';
+import { buildOf, versionOf } from '../daemon/lib/version.mjs';
 import { accounts, authStatus, ID_RE, linksOf, PRINCIPAL, principalDir, saveAccounts, setupAccountDir } from '../daemon/lib/cuentas.mjs';
 
 const readRegistry = () => accounts().filter(a => !a.principal);
@@ -44,6 +50,7 @@ const LOBBY_FILE = path.join(HOME, 'lobby.json');
 const LOBBY_PORT = Number(process.env.AGENT_OFFICE_LOBBY_PORT || 4700);
 const FIRST_PORT = 4777;
 const NAME_RE = /^[a-z0-9][a-z0-9-]{0,29}$/;
+const BUILDING_COORD = 'edificio'; // «office coord edificio»: not usable as an office name
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const die = msg => {
@@ -166,6 +173,7 @@ function summary(o) {
     running: !!lock,
     pid: lock?.pid || null,
     url: `http://127.0.0.1:${o.port}`,
+    path: `/o/${o.name}/`, // the same office under the building (reverse proxy): its main address
     robots: robots.length,
     working: count(['working', 'walking', 'delegating']),
     // Same rule as the office page (needing in web/app/14-salas.js): waiting for an answer or asking to launch robots.
@@ -188,6 +196,7 @@ const brief = s => ({
   title: s.title,
   port: s.port,
   url: s.url,
+  path: s.path,
   running: s.running,
   working: s.working,
   need: s.need,
@@ -199,6 +208,7 @@ const LOCAL_ORIGIN = /^http:\/\/(127\.0\.0\.1|localhost):\d+$/;
 /* ---------- comandos ---------- */
 async function create(name, opts) {
   if (!NAME_RE.test(name || '')) die('Nombre inválido: usa minúsculas, números y guiones (máx. 30), p. ej. «nr» o «legacy».');
+  if (name === BUILDING_COORD) die(`«${BUILDING_COORD}» está reservado para el coordinador del edificio: elige otro nombre.`);
   if (load(name)) die(`La oficina «${name}» ya existe.`);
   const others = all();
   const port = opts.port ? Number(opts.port) : await freePort(new Set(others.map(o => o.port)));
@@ -364,14 +374,20 @@ async function rm(o, yes) {
   if (o.dataExternal) console.log(`  Sus datos adoptados siguen en ${o.data} (no se tocaron).`);
 }
 
+// Main address of an office: under the building when it is on (shared origin and settings), else its own port.
+function mainUrl(s) {
+  const lobby = readJson(LOBBY_FILE);
+  return lobby && alive(lobby.pid) ? `http://127.0.0.1:${lobby.port}${s.path}` : s.url;
+}
 function ls() {
   const list = all().map(summary);
   if (!list.length) return console.log(`No hay oficinas en ${OFFICES}. Crea una con: office create <nombre> --workspace <carpeta>`);
-  const rows = [['OFICINA', 'ESTADO', 'URL', 'TMUX', 'ROBOTS', 'TE NECESITAN', 'BANDEJA', 'CARPETA DE TRABAJO']].concat(
+  const rows = [['OFICINA', 'ESTADO', 'URL', 'PUERTO', 'TMUX', 'ROBOTS', 'TE NECESITAN', 'BANDEJA', 'CARPETA DE TRABAJO']].concat(
     list.map(s => [
       s.name,
       s.running ? 'corriendo' : s.orphans ? `detenida · ${s.orphans} vivo${s.orphans === 1 ? '' : 's'} en tmux` : 'detenida',
-      s.url,
+      mainUrl(s),
+      String(s.port),
       s.session,
       String(s.robots),
       String(s.need),
@@ -429,6 +445,48 @@ function lobbyServe(port) {
         }
       });
     });
+  // Reverse proxy /o/<office>/… -> that office's daemon (prefix stripped), so every office page shares the building's origin
+  // (and its localStorage). Bodies and responses are piped as they come: SSE (/api/events) is never buffered, and closing
+  // either side closes the other. The daemon keeps its own host/origin guard, so Host (and Origin, when the browser sent
+  // one) are rewritten to the office's own; the lobby has already checked them against its port before getting here.
+  const badGateway = (req, res, name, why) => {
+    const html = (req.headers.accept || '').includes('text/html');
+    res.writeHead(502, { 'Content-Type': html ? 'text/html; charset=utf-8' : 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end(
+      html
+        ? `<!doctype html><meta charset="utf-8"><title>Oficina no disponible</title><body style="font:16px system-ui;background:#10141c;color:#dde;padding:3rem"><h2>La oficina «${name.replace(/[^a-z0-9-]/g, '')}» no está disponible</h2><p>${why}</p><p><a style="color:#8fb8ff" href="/">Volver al edificio</a></p></body>`
+        : JSON.stringify({ error: `La oficina «${name}» no está disponible: ${why}`, building: '/' })
+    );
+  };
+  const proxyOffice = (req, res, url) => {
+    const m = url.pathname.match(/^\/o\/([a-z0-9][a-z0-9-]{0,29})(\/.*)?$/);
+    if (!m) return send(res, 404, { error: 'Ruta desconocida' });
+    if (!m[2]) {
+      res.writeHead(302, { Location: `/o/${m[1]}/${url.search}` });
+      return res.end();
+    }
+    const o = load(m[1]);
+    if (!o) return badGateway(req, res, m[1], 'no está registrada en el edificio.');
+    if (!running(o)) return badGateway(req, res, m[1], 'está detenida. Enciéndela desde el edificio o con «office start ' + m[1] + '».');
+    const headers = { ...req.headers, host: `127.0.0.1:${o.port}` };
+    if (headers.origin) headers.origin = `http://127.0.0.1:${o.port}`;
+    delete headers.referer; // it points at the lobby's origin; the office never reads it
+    const up = http.request({ host: '127.0.0.1', port: o.port, method: req.method, path: m[2] + url.search, headers, agent: false }, ur => {
+      res.writeHead(ur.statusCode, ur.headers);
+      if (String(ur.headers['content-type'] || '').startsWith('text/event-stream')) res.flushHeaders();
+      ur.pipe(res);
+      ur.on('error', () => res.destroy());
+      ur.on('aborted', () => res.destroy());
+    });
+    up.on('error', e => {
+      if (res.headersSent) return res.destroy();
+      badGateway(req, res, m[1], `no respondió (${e.code || e.message}).`);
+    });
+    res.on('close', () => up.destroy()); // the browser went away (tab closed, EventSource.close()): drop the upstream too
+    req.pipe(up);
+  };
+  // The building coordinator (daemon/lib/coordinador-edificio.mjs): its conversation is <home>/edificio/coordinador.json.
+  const coord = createBuildingCoordinator({ home: HOME, offices: () => all().map(o => ({ name: o.name, port: o.port, running: !!running(o) })) });
   http
     .createServer(async (req, res) => {
       const url = new URL(req.url, 'http://x');
@@ -444,6 +502,7 @@ function lobbyServe(port) {
         res.setHeader('Access-Control-Allow-Origin', origin);
         res.setHeader('Vary', 'Origin');
       }
+      if (url.pathname.startsWith('/o/')) return proxyOffice(req, res, url); // same origin only: no CORS here
       try {
         if (req.method === 'POST' && url.pathname === '/api/offices') {
           if (!sameOrigin(req)) return send(res, 403, { error: 'Origen no permitido' });
@@ -463,9 +522,24 @@ function lobbyServe(port) {
           }
           return send(res, 200, { output, office: summary(load(name)) });
         }
-        if (req.method === 'GET' && url.pathname === '/') return send(res, 200, fs.readFileSync(page, 'utf8'), 'text/html; charset=utf-8');
+        if (url.pathname.startsWith('/api/edificio/coordinador')) {
+          if (req.method !== 'GET' && !sameOrigin(req)) return send(res, 403, { error: 'Origen no permitido' });
+          if (await coord.api(req, res, url.pathname.split('/').filter(Boolean), { readBody, send })) return;
+        }
+        // The page carries its own build; the open tab polls this one and reloads when the lobby restarted with other files.
+        if (req.method === 'GET' && url.pathname === '/api/edificio/version') return send(res, 200, versionOf('edificio'));
+        if (req.method === 'GET' && url.pathname === '/')
+          return send(
+            res,
+            200,
+            fs.readFileSync(page, 'utf8').replace('</head>', `<meta name="office-build" content="${buildOf('edificio')}">\n</head>`),
+            'text/html; charset=utf-8'
+          );
         if (req.method === 'GET' && url.pathname === '/robot-art.js')
           return send(res, 200, fs.readFileSync(path.join(ROOT, 'web', 'robot-art.js'), 'utf8'), 'text/javascript; charset=utf-8');
+        // Markdown for the coordinator window, the same two files as the office page.
+        if (req.method === 'GET' && ['/vendor/marked.min.js', '/vendor/purify.min.js'].includes(url.pathname))
+          return send(res, 200, fs.readFileSync(path.join(ROOT, 'web', url.pathname), 'utf8'), 'text/javascript; charset=utf-8');
         if (req.method === 'GET' && url.pathname === '/api/offices')
           return send(res, 200, { offices: all().map(summary).map(s => (briefRead ? brief(s) : s)) });
         const del = url.pathname.match(/^\/api\/offices\/([a-z0-9-]+)\/delete$/);
@@ -634,6 +708,16 @@ async function dormir(name, fl) {
       : `${robot} se va a dormir.`
   );
 }
+// office robot <nombre> --modelo X --esfuerzo Y: changes a running robot's model and/or effort (/model and /effort typed into its console).
+async function robotChange(name, fl) {
+  if (!name) die('Uso: office robot <nombre> [--modelo <alias|nombre>] [--esfuerzo low|medium|high|xhigh|max] [--oficina <nombre>]');
+  const modelo = typeof fl.modelo === 'string' ? fl.modelo : undefined;
+  const esfuerzo = typeof fl.esfuerzo === 'string' ? fl.esfuerzo : undefined;
+  if (!modelo && !esfuerzo) die('Indica --modelo, --esfuerzo o los dos.');
+  const r = await officeCall(memoriaPort(fl))('POST', `/api/robots/${encodeURIComponent(name)}/modelo`, { modelo, esfuerzo });
+  if (!r.ok) die(r.json.error || `Error ${r.status}`);
+  console.log(r.json.queued ? `${name} está trabajando: el cambio se aplica cuando cierre su turno.` : `${name}: cambio enviado a su consola.`);
+}
 async function despertar(name, extra, fl) {
   if (!name) die('Uso: office despertar <robot> ["mensaje extra"]');
   const r = await officeCall(memoriaPort(fl))('POST', `/api/dormidos/${encodeURIComponent(name)}/despertar`, { text: extra });
@@ -648,6 +732,33 @@ async function dormidosLs(fl) {
   for (const d of list)
     console.log(`${d.name}${d.title ? ` «${d.title}»` : ''}${d.sala ? ` · sala ${d.sala}` : ''} · ${d.condText}${d.lastError ? ` · ⚠ ${d.lastError}` : ''}`);
 }
+// office coord <oficina> "<pregunta>" · --hacer <id> | --cancelar <id>: the same routes as the coordinator window.
+// «edificio» is the coordinator of the whole building (it lives in the lobby, which must be running); any other name is an office.
+async function coord(name, text, fl) {
+  if (!name) die('¿Qué oficina? Uso: office coord <oficina|edificio> "<pregunta>"');
+  let call, base;
+  if (name === BUILDING_COORD) {
+    const lobby = readJson(LOBBY_FILE);
+    if (!lobby || !alive(lobby.pid)) die('El edificio no está encendido. Enciéndelo con: office lobby');
+    call = officeCall(lobby.port);
+    base = '/api/edificio/coordinador';
+  } else {
+    call = officeCall(mustLoad(name).port);
+    base = '/api/coordinador';
+  }
+  const decision = fl.hacer ? 'hacer' : fl.cancelar ? 'cancelar' : '';
+  if (decision) {
+    const r = await call('POST', `${base}/accion/${encodeURIComponent(String(fl.hacer || fl.cancelar))}`, { decision });
+    if (!r.ok) die(r.json.error || r.json.result || `Error ${r.status}`);
+    return console.log(r.json.result || r.json.status);
+  }
+  if (!text) die('Escribe la pregunta: office coord <oficina|edificio> "<pregunta>"');
+  const r = await call('POST', `${base}/mensaje`, { text });
+  if (!r.ok) die(r.json.error || `Error ${r.status}`);
+  console.log(r.json.text);
+  for (const a of r.json.actions || []) console.log(`\n→ Propone: ${a.summary}\n  Confirma con: office coord ${name} --hacer ${a.id}   (o --cancelar ${a.id})`);
+  if (r.json.usage) console.log(`\n(${r.json.usage.in} tokens de entrada, ${r.json.usage.out} de salida)`);
+}
 
 async function memoria(sub, rest, fl) {
   const port = memoriaPort(fl);
@@ -656,7 +767,10 @@ async function memoria(sub, rest, fl) {
   if (sub === 'buscar') {
     const q = rest.join(' ').trim();
     if (!q) die('Uso: office memoria buscar "<palabras>"');
-    const r = await call('GET', `/api/memoria?q=${encodeURIComponent(q)}${robot ? `&robot=${encodeURIComponent(robot)}` : ''}`);
+    const r = await call(
+      'GET',
+      `/api/memoria?q=${encodeURIComponent(q)}${robot ? `&robot=${encodeURIComponent(robot)}` : ''}${typeof fl.sala === 'string' ? `&sala=${encodeURIComponent(fl.sala)}` : ''}`
+    );
     if (!r.ok) die(r.json.error || `Error ${r.status}`);
     const list = r.json.results || [];
     if (!list.length) return console.log(`Sin notas para «${q}».`);
@@ -685,7 +799,7 @@ async function memoria(sub, rest, fl) {
     const hecho = rest.join(' ').trim() || (await readStdin());
     if (typeof fl.titulo !== 'string' || !hecho)
       die(
-        'Uso: office memoria proponer --titulo "…" [--tema "a, b"] [--alcance oficina] [--porque "…"] [--cuando "…"] [--avisar "gh pr merge, git push"] "<el hecho>" (o el hecho por la entrada estándar)'
+        'Uso: office memoria proponer --titulo "…" [--tema "a, b"] [--alcance oficina|sala|sala:<id>] [--porque "…"] [--cuando "…"] [--avisar "gh pr merge, git push"] "<el hecho>" (o el hecho por la entrada estándar)'
       );
     const r = await call('POST', '/api/memoria/propuestas', {
       titulo: fl.titulo,
@@ -752,7 +866,7 @@ switch (cmd) {
   }
   case 'open': {
     const o = mustLoad(pos[0]);
-    spawn('open', [`http://127.0.0.1:${o.port}`], { stdio: 'ignore', detached: true }).unref();
+    spawn('open', [mainUrl(summary(o))], { stdio: 'ignore', detached: true }).unref();
     break;
   }
   case 'ctl': {
@@ -773,11 +887,17 @@ switch (cmd) {
   case 'dormir':
     await dormir(pos[0], flags);
     break;
+  case 'robot':
+    await robotChange(pos[0], flags);
+    break;
   case 'despertar':
     await despertar(pos[0], pos.slice(1).join(' ').trim(), flags);
     break;
   case 'dormidos':
     await dormidosLs(flags);
+    break;
+  case 'coord':
+    await coord(pos[0], pos.slice(1).join(' ').trim(), flags);
     break;
   case 'lobby':
     await lobby(pos[0]);
@@ -790,7 +910,7 @@ switch (cmd) {
       fs
         .readFileSync(fileURLToPath(import.meta.url), 'utf8')
         .split('\n')
-        .slice(1, 24)
+        .slice(1, 27)
         .map(l => l.replace(/^\/\/ ?/, ''))
         .join('\n')
     );

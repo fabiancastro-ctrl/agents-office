@@ -3,11 +3,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 import { startOffice, waitFor, sleep, turn } from './helpers.mjs';
 
+const FABLE = [{ value: 'claude-fable-5-2[1m]', label: 'Fable', description: 'Fable 5.2 · Most capable' }];
 const libre = (name, text = 'Responde solo: ok') => ({ kind: 'libre', name, text });
 
 test('arranca y entrega el estado completo', async () => {
@@ -34,6 +35,9 @@ test('lanza un robot con el Claude falso y no abre dos con el mismo nombre', asy
     assert.deepEqual([a.status, b.status].sort(), [201, 400]);
     await sleep(300);
     assert.equal(o.windows().filter(w => w === 'dos').length, 1);
+    // The coordinator's names are reserved: no robot may take them.
+    const c = await o.api('POST', '/api/robots', libre('coordinador'));
+    assert.equal(c.status, 400);
   } finally {
     await o.stop();
   }
@@ -2231,7 +2235,7 @@ test('building: the brief list for the office tabs counts «need you» (input or
     assert.equal((await fetch(`${url}/api/offices`, { headers: { Origin: origin } })).status, 403, 'the full list is not readable cross-origin');
     assert.equal((await fetch(`${url}/api/offices`)).status, 200, 'the building page itself still reads it');
     const page = await (await fetch(`${url}/`)).text();
-    assert.ok(page.includes('?desde=edificio') && page.includes('data-enter'), 'the door builds the link with ?desde=edificio');
+    assert.ok(page.includes('data-enter') && page.includes('@view-transition') && !page.includes('desde='), 'the door is a plain link and the page change a view transition');
   } finally {
     proc.kill();
     fs.rmSync(base, { recursive: true, force: true });
@@ -2242,7 +2246,8 @@ test('office page: tabs bar, bundle logic and the lobby port reach the browser',
   const o = await startOffice({ env: { OFFICE_LOBBY_PORT: '4701' } });
   try {
     const html = await (await fetch(`${o.url}/`)).text();
-    assert.ok(html.includes('id="otabs"') && html.includes("classList.add('desde')"));
+    assert.ok(html.includes('id="otabs"') && !html.includes('desde='));
+    assert.ok((await (await fetch(`${o.url}/style.css`)).text()).includes('@view-transition'), 'office side of the view transition');
     const js = await (await fetch(`${o.url}/app.js`)).text();
     assert.ok(js.includes('function needRises') && js.includes('/api/offices?brief=1'));
     assert.equal((await o.snapshot()).config.lobbyPort, 4701);
@@ -2624,7 +2629,7 @@ test('accounts: the page has the Cuenta selector (only with several accounts), t
       "accountField('job-account'",
       "accountField('rt-account'",
       'hasAccounts()',
-      "' · cuenta: '",
+      "row('Cuenta', accountStory(d))",
       'class="acct${',
       "' main'",
       '(inició en ${start})',
@@ -2752,6 +2757,10 @@ test('accounts panel API: add (links + login window), poll the session, rename, 
     assert.equal(fs.lstatSync(path.join(dir, 'projects')).isSymbolicLink(), true, 'shared folders are linked');
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(o.home, 'cuentas.json'), 'utf8')), [{ id: 'n', nombre: 'Nueva', dir }]);
     assert.equal((await o.api('POST', '/api/cuentas', { id: 'n', dir: o.accDir('x') })).status, 409, 'duplicate id');
+    // The folder check lists every extra account with whether it trusts the folder, for the page to show
+    const check = (await o.api('POST', '/api/setup/check', { workspace: o.base })).body;
+    // (null = the account has no .claude.json yet: never opened, so it trusts nothing; the page warns like for false)
+    assert.deepEqual(check.accountsTrust, [{ id: 'n', nombre: 'Nueva', dir, trusted: null }]);
     await waitFor(() => o.windows().includes('_login-n'), { what: 'the login window' });
     await waitFor(() => o.claudeCalls().some(c => c === `CLAUDE_CONFIG_DIR=${dir} auth login`), { what: 'auth login with that folder' });
     let list = (await o.api('GET', '/api/cuentas')).body;
@@ -3468,5 +3477,816 @@ test('cambios contra main: rama con 2 commits y un pendiente, robot en main con 
   } finally {
     await o.stop();
     fs.rmSync(extra, { recursive: true, force: true });
+  }
+});
+
+// Coordinador (daemon/lib/coordinador.mjs): one `claude -p` per message, here a fake that spends nothing.
+const FAKE_COORD = path.resolve(path.dirname(new URL(import.meta.url).pathname), 'claude-coordinador-falso.mjs');
+const coordOffice = async (opts = {}) => {
+  const log = path.join(os.tmpdir(), `coord-calls-${process.pid}-${Math.random().toString(36).slice(2)}.log`);
+  const o = await startOffice({ ...opts, env: { OFFICE_COORD_BIN: FAKE_COORD, FAKE_COORD_LOG: log, ANTHROPIC_API_KEY: 'sk-test', ...opts.env } });
+  o.coordCalls = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map(l => JSON.parse(l)) : []);
+  const stop = o.stop;
+  o.stop = async () => {
+    fs.rmSync(log, { force: true });
+    await stop();
+  };
+  return o;
+};
+
+test('coordinador: answers a question with one claude -p call without tools, key or session', async () => {
+  const o = await coordOffice();
+  try {
+    await o.api('POST', '/api/robots', libre('rex', 'QA-142 revisar'));
+    await waitFor(() => o.windows().includes('rex'), { what: 'la consola' });
+    const r = await o.api('POST', '/api/coordinador/mensaje', { text: '¿cómo va QA-142?' });
+    assert.equal(r.status, 200);
+    assert.match(r.body.text, /^Respuesta a: ¿cómo va QA-142\?/);
+    assert.equal(r.body.usage.in, 700);
+    const [call] = o.coordCalls();
+    for (const f of ['-p', '--no-session-persistence', '--strict-mcp-config', '--include-partial-messages']) assert.ok(call.args.includes(f), f);
+    assert.equal(call.args[call.args.indexOf('--model') + 1], 'haiku');
+    assert.equal(call.args[call.args.indexOf('--tools') + 1], '');
+    assert.equal(call.args[call.args.indexOf('--setting-sources') + 1], '');
+    assert.ok(call.args.includes('--system-prompt-file') && !call.args.includes('--plugin-dir'), 'no skills yet: no plugin dir');
+    assert.equal(call.key, '', 'ANTHROPIC_API_KEY never reaches it');
+    assert.match(call.prompt, /\[Estado de la oficina ahora\][\s\S]*- rex \[/, 'the current state travels with the question');
+    const g = (await o.api('GET', '/api/coordinador')).body;
+    assert.deepEqual(g.messages.map(m => m.role), ['user', 'assistant']);
+    assert.equal(g.totals.calls, 1);
+    assert.equal(g.model, 'haiku');
+    assert.equal((await o.snapshot()).coord.messages.length, 2, 'the snapshot carries it too');
+    // a robot named like it never shows in the coordinator, and the coordinator never takes a desk
+    assert.deepEqual((await o.snapshot()).robots.map(x => x.name), ['rex']);
+  } finally {
+    await o.stop();
+  }
+});
+
+test('coordinador: history travels trimmed, one call at a time, and «Limpiar» empties the context but keeps the file', async () => {
+  const o = await coordOffice();
+  try {
+    const first = o.api('POST', '/api/coordinador/mensaje', { text: 'primera' });
+    await sleep(80);
+    assert.equal((await o.api('GET', '/api/coordinador')).body.busy, true);
+    const second = await o.api('POST', '/api/coordinador/mensaje', { text: 'segunda a la vez' });
+    assert.equal(second.status, 409);
+    assert.equal((await first).status, 200);
+    assert.equal((await o.api('POST', '/api/coordinador/mensaje', { text: 'tercera' })).status, 200);
+    const calls = o.coordCalls();
+    assert.equal(calls.length, 2, 'the rejected message never called claude');
+    assert.match(calls[1].prompt, /\[Conversación reciente\]\nTú: primera\nCoordinador: Respuesta a: primera/);
+    assert.equal((await o.api('POST', '/api/coordinador/limpiar')).status, 200);
+    await o.api('POST', '/api/coordinador/mensaje', { text: 'cuarta' });
+    assert.ok(!o.coordCalls()[2].prompt.includes('[Conversación reciente]'), 'cleared: no history');
+    const g = (await o.api('GET', '/api/coordinador')).body;
+    assert.equal(g.messages.length, 6);
+    assert.deepEqual(g.messages.map(m => m.old), [true, true, true, true, false, false], 'the old conversation stays, folded');
+    assert.ok(fs.existsSync(path.join(o.data, 'coordinador.json')));
+    assert.equal((await o.api('POST', '/api/coordinador/mensaje', { text: '  ' })).status, 400);
+  } finally {
+    await o.stop();
+  }
+});
+
+test('coordinador: the model is changeable and a failing call is reported without a card', async () => {
+  const o = await coordOffice();
+  try {
+    assert.equal((await o.api('POST', '/api/coordinador/modelo', { model: 'gpt' })).status, 400);
+    assert.equal((await o.api('POST', '/api/coordinador/modelo', { model: 'sonnet' })).status, 200);
+    await o.api('POST', '/api/coordinador/mensaje', { text: 'hola' });
+    const call = o.coordCalls()[0];
+    assert.equal(call.args[call.args.indexOf('--model') + 1], 'sonnet');
+    const bad = await o.api('POST', '/api/coordinador/mensaje', { text: 'esto falla' });
+    assert.equal(bad.status, 502);
+    const g = (await o.api('GET', '/api/coordinador')).body;
+    assert.equal(g.busy, false);
+    assert.match(g.messages.at(-1).text, /^✗ .*boom/);
+  } finally {
+    await o.stop();
+  }
+});
+
+test('coordinador: it runs on the active account, like a new robot', async () => {
+  const o = await coordOffice({ accounts: ['b'] });
+  try {
+    await o.api('POST', '/api/cuenta-activa', { id: 'b' });
+    await o.api('POST', '/api/coordinador/mensaje', { text: 'hola' });
+    assert.equal(o.coordCalls()[0].config, o.accDir('b'));
+  } finally {
+    await o.stop();
+  }
+});
+
+test('coordinador: an order is a card; «Hacer» runs it through the office and leaves an office note, no new call', async () => {
+  const o = await coordOffice();
+  try {
+    const r = await o.api('POST', '/api/coordinador/mensaje', { text: 'crea la sala de prueba' });
+    assert.equal(r.body.actions.length, 1);
+    const card = r.body.actions[0];
+    assert.equal(card.status, 'pendiente');
+    assert.match(card.summary, /Crear la sala «Sala de prueba» \(QA-1\)/);
+    assert.equal((await o.snapshot()).salas.length, 0, 'nothing happens without a click');
+    const done = await o.api('POST', `/api/coordinador/accion/${card.id}`, { decision: 'hacer' });
+    assert.equal(done.body.status, 'hecha');
+    const s = (await o.snapshot()).salas;
+    assert.deepEqual([s.length, s[0].name, s[0].key], [1, 'Sala de prueba', 'QA-1']);
+    assert.equal(o.coordCalls().length, 1, 'executing spends no tokens');
+    const g = (await o.api('GET', '/api/coordinador')).body;
+    assert.equal(g.messages.at(-1).role, 'office');
+    assert.match(g.messages.at(-1).text, /^✓ Sala «Sala de prueba» creada/);
+    assert.equal(g.messages.find(m => m.actions).actions[0].status, 'hecha');
+    assert.equal((await o.api('POST', `/api/coordinador/accion/${card.id}`, { decision: 'hacer' })).status, 409, 'only once');
+    assert.equal((await o.api('POST', '/api/coordinador/accion/nada', { decision: 'hacer' })).status, 404);
+    // the next question sees the outcome
+    await o.api('POST', '/api/coordinador/mensaje', { text: 'y ahora' });
+    assert.match(o.coordCalls()[1].prompt, /Oficina: ✓ Sala «Sala de prueba» creada/);
+  } finally {
+    await o.stop();
+  }
+});
+
+test('coordinador: «Cancelar» does nothing; an encargo launches a robot with the same path as «Nuevo encargo»', async () => {
+  const o = await coordOffice();
+  try {
+    const a = (await o.api('POST', '/api/coordinador/mensaje', { text: 'lanza un robot' })).body.actions[0];
+    assert.equal((await o.api('POST', `/api/coordinador/accion/${a.id}`, { decision: 'cancelar' })).body.status, 'cancelada');
+    assert.deepEqual((await o.snapshot()).robots, []);
+    const b = (await o.api('POST', '/api/coordinador/mensaje', { text: 'lanza un robot' })).body.actions[0];
+    assert.equal((await o.api('POST', `/api/coordinador/accion/${b.id}`, { decision: 'hacer' })).body.status, 'hecha');
+    await waitFor(() => o.windows().includes('hijo-coord'), { what: 'la consola del robot lanzado' });
+    const r = await o.robot('hijo-coord');
+    assert.equal(r.origin, 'Pedido al coordinador');
+    assert.equal(r.title, 'Prueba');
+  } finally {
+    await o.stop();
+  }
+});
+
+test('coordinador: an action on the coordinator itself, or on a robot that is not there, never becomes a card', async () => {
+  const o = await coordOffice();
+  try {
+    for (const text of ['dormir al coordinador', 'baja a ghost']) {
+      const r = await o.api('POST', '/api/coordinador/mensaje', { text });
+      assert.deepEqual(r.body.actions, [], text);
+    }
+    const g = (await o.api('GET', '/api/coordinador')).body;
+    const notes = g.messages.filter(m => m.role === 'office').map(m => m.text);
+    assert.match(notes[0], /✗ Descarté una orden: El coordinador no puede ser el objetivo/);
+    assert.match(notes[1], /No hay un robot llamado ghost/);
+  } finally {
+    await o.stop();
+  }
+});
+
+test('coordinador: «office coord» asks the same route and confirms a card with --hacer', async () => {
+  const o = await coordOffice();
+  try {
+    const dir = path.join(o.home, 'oficinas', 'prueba');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'office.json'), JSON.stringify({ port: o.port, session: o.session }));
+    const bin = path.join(import.meta.dirname, '../bin/office.mjs');
+    const cli = (...a) => execFileSync(process.execPath, [bin, 'coord', 'prueba', ...a], { env: { ...process.env, AGENT_OFFICE_HOME: o.home }, encoding: 'utf8' });
+    const out = cli('crea la sala de prueba');
+    assert.match(out, /Propongo esto\./);
+    assert.match(out, /→ Propone: Crear la sala «Sala de prueba»/);
+    const id = out.match(/--hacer (\w+)/)[1];
+    assert.match(cli('--hacer', id), /Sala «Sala de prueba» creada/);
+    assert.equal((await o.snapshot()).salas.length, 1);
+  } finally {
+    await o.stop();
+  }
+});
+
+// Building coordinator (daemon/lib/coordinador-edificio.mjs): two isolated offices, an isolated lobby and a fake claude.
+// The lobby has its own home (AGENT_OFFICE_HOME), so its conversation lands in <home>/edificio/coordinador.json.
+const buildingRig = async () => {
+  const net = await import('node:net');
+  const { spawn } = await import('node:child_process');
+  const nr = await coordOffice();
+  const legacy = await coordOffice();
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'office-lobby-'));
+  fs.mkdirSync(path.join(base, 'principal'));
+  fs.writeFileSync(path.join(base, 'principal', '.claude.json'), JSON.stringify({ additionalModelOptionsCache: FABLE }));
+  const home = path.join(base, 'home');
+  const reg = (name, port, data) => {
+    fs.mkdirSync(path.join(home, 'oficinas', name), { recursive: true });
+    fs.writeFileSync(path.join(home, 'oficinas', name, 'office.json'), JSON.stringify({ port, session: `office-lobby-${name}`, data }));
+  };
+  reg('nr', nr.port, nr.data);
+  reg('legacy', legacy.port, legacy.data);
+  const idle = path.join(base, 'idle');
+  fs.mkdirSync(idle);
+  reg('apagada', 1, idle); // registered but stopped: no daemon.lock
+  const port = await new Promise(res => {
+    const s = net.createServer().listen(0, '127.0.0.1', () => {
+      const p = s.address().port;
+      s.close(() => res(p));
+    });
+  });
+  const log = path.join(base, 'lobby-calls.log');
+  const proc = spawn(process.execPath, [path.join(import.meta.dirname, '..', 'bin', 'office.mjs'), '__lobby-serve', String(port)], {
+    env: { ...process.env, AGENT_OFFICE_HOME: home, OFFICE_PRINCIPAL_DIR: path.join(base, 'principal'), OFFICE_COORD_BIN: FAKE_COORD, FAKE_COORD_LOG: log, ANTHROPIC_API_KEY: 'sk-test' },
+    stdio: 'ignore'
+  });
+  fs.writeFileSync(path.join(home, 'lobby.json'), JSON.stringify({ pid: proc.pid, port }));
+  const url = `http://127.0.0.1:${port}`;
+  const rig = {
+    nr,
+    legacy,
+    home,
+    url,
+    file: path.join(home, 'edificio', 'coordinador.json'),
+    calls: () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map(l => JSON.parse(l)) : []),
+    async api(method, p, body, headers = {}) {
+      const res = await fetch(url + p, { method, headers: { 'Content-Type': 'application/json', ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
+      return { status: res.status, body: await res.json().catch(() => ({})) };
+    },
+    ask: text => rig.api('POST', '/api/edificio/coordinador/mensaje', { text }),
+    view: async () => (await rig.api('GET', '/api/edificio/coordinador')).body,
+    decide: (id, decision) => rig.api('POST', `/api/edificio/coordinador/accion/${id}`, { decision }),
+    async stop() {
+      proc.kill();
+      fs.rmSync(base, { recursive: true, force: true });
+      await nr.stop();
+      await legacy.stop();
+    }
+  };
+  try {
+    await waitFor(async () => (await fetch(`${url}/api/offices`)).ok, { what: 'the building to start' });
+  } catch (e) {
+    await rig.stop();
+    throw e;
+  }
+  return rig;
+};
+
+test('building coordinator: a question across offices is ONE call with each office summary and spends nothing in the offices', async () => {
+  const b = await buildingRig();
+  try {
+    await b.nr.api('POST', '/api/robots', libre('rex', 'QA-142 revisar el PR'));
+    await b.legacy.api('POST', '/api/robots', libre('zeta', 'QA-142 también aquí'));
+    await waitFor(() => b.nr.windows().includes('rex') && b.legacy.windows().includes('zeta'), { what: 'the two consoles' });
+    const r = await b.ask('¿dónde se trabaja QA-142?');
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.match(r.body.text, /Respuesta a: ¿dónde se trabaja QA-142\?/);
+    const [call] = b.calls();
+    assert.equal(b.calls().length, 1, 'one claude call for two offices');
+    assert.match(call.prompt, /\[Estado del edificio ahora\]\nEdificio · 3 oficinas \(2 en marcha\)/);
+    assert.match(call.prompt, /Oficina «nr»[\s\S]*- rex \[/, 'the id of the office, not the shown name');
+    assert.match(call.prompt, /Oficina «legacy»[\s\S]*- zeta \[/);
+    assert.match(call.prompt, /Oficina «apagada»: está detenida/);
+    assert.ok(call.prompt.length < 9500, `the prompt stays small (${call.prompt.length})`);
+    assert.ok(call.args.includes('--no-session-persistence') && call.args.includes('haiku'));
+    assert.equal(call.args[call.args.indexOf('--tools') + 1], '', 'no tools');
+    assert.match(call.args[call.args.indexOf('--append-system-prompt') + 1], /Coordinador del Edificio[\s\S]*¿en qué oficina\?/);
+    assert.equal(call.key, '', 'never the API key');
+    assert.equal(b.nr.coordCalls().length + b.legacy.coordCalls().length, 0, 'the offices spent nothing');
+    // the conversation lives in the lobby home; «Limpiar contexto» empties the context but keeps the file
+    assert.equal(JSON.parse(fs.readFileSync(b.file, 'utf8')).messages.length, 2);
+    await b.ask('segunda');
+    assert.match(b.calls()[1].prompt, /\[Conversación reciente\]\nTú: ¿dónde se trabaja QA-142\?/);
+    assert.equal((await b.api('POST', '/api/edificio/coordinador/limpiar')).status, 200);
+    await b.ask('tercera');
+    assert.ok(!b.calls()[2].prompt.includes('[Conversación reciente]'));
+    const v = await b.view();
+    assert.equal(v.messages.length, 6);
+    assert.equal(v.messages.filter(m => m.old).length, 4, 'the old conversation stays visible, folded');
+    assert.deepEqual(v.offices.map(o => [o.name, o.running]), [['apagada', false], ['legacy', true], ['nr', true]]);
+    // the page: the gold figure at the reception opens the window, whose Markdown comes from the office page files
+    const page = await (await fetch(`${b.url}/`)).text();
+    assert.ok(page.includes('id="coord-bot"') && page.includes('coordSVG(COORD_GOLD)') && page.includes('id="cd"'));
+    for (const f of ['marked', 'purify']) assert.equal((await fetch(`${b.url}/vendor/${f}.min.js`)).status, 200);
+    assert.equal((await fetch(`${b.url}/vendor/../daemon/daemon.mjs`)).status, 404, 'only the two vendor files');
+    assert.equal((await b.ask('  ')).status, 400);
+    assert.equal((await b.api('POST', '/api/edificio/coordinador/modelo', { model: 'gpt' })).status, 400);
+    assert.equal((await b.api('POST', '/api/edificio/coordinador/modelo', { model: 'sonnet' })).status, 200);
+    await b.ask('cuarta');
+    assert.ok(b.calls()[3].args.includes('sonnet'));
+    assert.equal((await b.ask('esto falla')).status, 502);
+    assert.match((await b.view()).messages.at(-1).text, /^✗/);
+  } finally {
+    await b.stop();
+  }
+});
+
+test('building coordinator: an order names its office; «Hacer» runs it there and leaves a note in that office coordinator', async () => {
+  const b = await buildingRig();
+  try {
+    const r = await b.ask('en nr crea una sala');
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    const [card] = r.body.actions;
+    assert.equal(card.oficina, 'nr');
+    assert.match(card.summary, /^En «nr»: Crear la sala «Sala del edificio»/);
+    assert.equal(card.status, 'pendiente');
+    assert.equal((await b.nr.snapshot()).salas.length, 0, 'nothing runs before «Hacer»');
+    const done = await b.decide(card.id, 'hacer');
+    assert.equal(done.body.status, 'hecha');
+    assert.match(done.body.result, /En «nr»: Sala «Sala del edificio» creada/);
+    assert.equal((await b.nr.snapshot()).salas.length, 1, 'it ran in nr');
+    assert.equal((await b.legacy.snapshot()).salas.length, 0, 'and not in legacy');
+    assert.equal(b.calls().length, 1, 'executing spends no tokens');
+    // nr coordinator conversation has the note, and its next answer knows
+    const g = (await b.nr.api('GET', '/api/coordinador')).body;
+    assert.match(g.messages.at(-1).text, /^Desde el edificio · ✓ Sala «Sala del edificio» creada/);
+    assert.equal(g.messages.at(-1).role, 'office');
+    await b.nr.api('POST', '/api/coordinador/mensaje', { text: 'y ahora' });
+    assert.match(b.nr.coordCalls()[0].prompt, /Oficina: Desde el edificio · ✓ Sala «Sala del edificio» creada/);
+    assert.equal((await b.decide(card.id, 'hacer')).status, 409, 'only once');
+    assert.equal((await b.decide('nada', 'hacer')).status, 404);
+    // the order is checked again by the office as it is when it arrives: a sleeper that is not there is an error, not a crash
+    const bad = (await b.ask('en nr duerme a rex')).body;
+    assert.equal(bad.actions.length, 0, 'rex is not in nr: no card');
+    assert.match((await b.view()).messages.at(-1).text, /Descarté una orden: En «nr»: No hay un robot llamado rex/);
+    // «Cancelar» does nothing
+    const c = (await b.ask('en legacy crea una sala')).body.actions[0];
+    assert.equal((await b.decide(c.id, 'cancelar')).body.status, 'cancelada');
+    assert.equal((await b.legacy.snapshot()).salas.length, 0);
+  } finally {
+    await b.stop();
+  }
+});
+
+test('building coordinator: an unknown, missing or stopped office never becomes a card', async () => {
+  const b = await buildingRig();
+  try {
+    const notes = async () => (await b.view()).messages.filter(m => m.role === 'office').map(m => m.text);
+    for (const [q, re] of [
+      ['en fantasma crea una sala', /No hay una oficina «fantasma»\. Las del edificio: apagada, legacy, nr/],
+      ['crea una sala', /Falta la oficina: ¿en qué oficina\?/],
+      ['en apagada crea una sala', /La oficina «apagada» está detenida/]
+    ]) {
+      const r = await b.ask(q);
+      assert.equal(r.status, 200);
+      assert.equal(r.body.actions.length, 0, q);
+      assert.match((await notes()).at(-1), re);
+    }
+    assert.equal((await b.nr.snapshot()).salas.length + (await b.legacy.snapshot()).salas.length, 0);
+  } finally {
+    await b.stop();
+  }
+});
+
+test('office coordinador/ejecutar: only the building can send an order, and the office checks it', async () => {
+  const o = await coordOffice();
+  try {
+    const sala = { action: { tipo: 'sala', nombre: 'Directa' } };
+    const post = (headers, body = sala) =>
+      fetch(`${o.url}/api/coordinador/ejecutar`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) });
+    assert.equal((await post({})).status, 403, 'no building header');
+    assert.equal((await post({ 'X-Office-Building': 'si' })).status, 403, 'wrong value');
+    assert.equal((await post({ 'X-Office-Building': 'coordinador-edificio', Origin: 'https://evil.example' })).status, 403, 'a foreign page, even with the header');
+    assert.equal((await o.snapshot()).salas.length, 0);
+    const ok = { 'X-Office-Building': 'coordinador-edificio' };
+    const bad = await post(ok, { action: { tipo: 'baja', robot: 'ghost' } });
+    assert.equal(bad.status, 400);
+    assert.match((await bad.json()).error, /No hay un robot llamado ghost/);
+    assert.equal((await post(ok, { action: { tipo: 'dormir', robot: 'coordinador', manual: true } })).status, 400, 'nobody touches the coordinator');
+    assert.equal((await post(ok, {})).status, 400);
+    assert.equal(o.coordCalls().length, 0, 'no model call at all');
+    const good = await post(ok);
+    assert.equal(good.status, 200);
+    assert.match((await good.json()).result, /Sala «Directa» creada/);
+    assert.equal((await o.snapshot()).salas.length, 1);
+    // estado: no model either, and the question makes what it names come in full
+    await o.api('POST', '/api/robots', libre('rex', 'QA-142 revisar'));
+    await waitFor(() => o.windows().includes('rex'), { what: 'the console' });
+    const est = (await o.api('GET', '/api/coordinador/estado?q=QA-142&cap=2000')).body;
+    assert.match(est.text, /- rex \[.*encargo: /);
+    assert.ok(est.text.length <= 2000);
+    assert.deepEqual(est.ctx.robots, ['rex']);
+    assert.equal(o.coordCalls().length, 0);
+    // the lobby rejects other pages too
+    const b = await buildingRig();
+    try {
+      const evil = await b.api('POST', '/api/edificio/coordinador/mensaje', { text: 'hola' }, { Origin: 'https://evil.example' });
+      assert.equal(evil.status, 403);
+      assert.equal(b.calls().length, 0);
+    } finally {
+      await b.stop();
+    }
+  } finally {
+    await o.stop();
+  }
+});
+
+test('building coordinator: «Preguntar a <oficina>» is the only card that spends a second call, and only once confirmed', async () => {
+  const b = await buildingRig();
+  try {
+    const r = (await b.ask('pregunta al coordinador en legacy')).body;
+    const [card] = r.actions;
+    assert.equal(card.tipo, 'preguntar');
+    assert.match(card.summary, /Preguntarle al coordinador de «legacy».*gasta una llamada extra/);
+    assert.equal(b.legacy.coordCalls().length, 0, 'proposing does not ask');
+    const no = (await b.ask('pregunta al coordinador en nr')).body.actions[0];
+    assert.equal((await b.decide(no.id, 'cancelar')).body.status, 'cancelada');
+    assert.equal(b.nr.coordCalls().length, 0, 'cancelled: nothing spent');
+    const done = await b.decide(card.id, 'hacer');
+    assert.equal(done.body.status, 'hecha', JSON.stringify(done.body));
+    assert.match(done.body.result, /^Coordinador de «legacy»: Respuesta a: \(Desde el edificio\) ¿cómo vas con QA-142\?/);
+    assert.equal(b.legacy.coordCalls().length, 1, 'the office coordinator made its own call');
+    assert.equal(b.nr.coordCalls().length, 0);
+    assert.equal(b.calls().length, 2, 'the two questions to the building, none for the card');
+    const g = (await b.legacy.api('GET', '/api/coordinador')).body;
+    assert.match(g.messages[0].text, /^\(Desde el edificio\) ¿cómo vas con QA-142\?/, 'it is in that office conversation');
+  } finally {
+    await b.stop();
+  }
+});
+
+test('building coordinator: «office coord edificio» asks the lobby and confirms a card; the name is reserved', async () => {
+  const b = await buildingRig();
+  try {
+    const bin = path.join(import.meta.dirname, '../bin/office.mjs');
+    const cli = (...a) => execFileSync(process.execPath, [bin, 'coord', 'edificio', ...a], { env: { ...process.env, AGENT_OFFICE_HOME: b.home }, encoding: 'utf8' });
+    const out = cli('en nr crea una sala');
+    assert.match(out, /→ Propone: En «nr»: Crear la sala «Sala del edificio»/);
+    const id = out.match(/--hacer (\w+)/)[1];
+    assert.match(cli('--hacer', id), /En «nr»: Sala «Sala del edificio» creada/);
+    assert.equal((await b.nr.snapshot()).salas.length, 1);
+    const create = spawnSync(process.execPath, [bin, 'create', 'edificio', '--workspace', b.nr.ws], { env: { ...process.env, AGENT_OFFICE_HOME: b.home }, encoding: 'utf8' });
+    assert.notEqual(create.status, 0);
+    assert.match(create.stderr, /reservado/);
+  } finally {
+    await b.stop();
+  }
+});
+
+test('building: /o/<office>/ reverse-proxies the office page, the API, uploads and SSE; stopped or unknown offices answer 502', async () => {
+  const net = await import('node:net');
+  const { spawn } = await import('node:child_process');
+  const o = await startOffice();
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'office-lobby-'));
+  const home = path.join(base, 'home');
+  const reg = (name, port, data) => {
+    fs.mkdirSync(path.join(home, 'oficinas', name), { recursive: true });
+    fs.writeFileSync(path.join(home, 'oficinas', name, 'office.json'), JSON.stringify({ port, session: `office-lobby-${name}`, data }));
+  };
+  reg('piso', o.port, o.data); // running: the daemon wrote its daemon.lock
+  const dead = path.join(base, 'dead');
+  fs.mkdirSync(dead);
+  reg('apagada', 1, dead); // no lock: stopped
+  const port = await new Promise(res => {
+    const s = net.createServer().listen(0, '127.0.0.1', () => {
+      const p = s.address().port;
+      s.close(() => res(p));
+    });
+  });
+  const proc = spawn(process.execPath, [path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'bin', 'office.mjs'), '__lobby-serve', String(port)], {
+    env: { ...process.env, AGENT_OFFICE_HOME: home },
+    stdio: 'ignore'
+  });
+  try {
+    const url = `http://127.0.0.1:${port}`;
+    await waitFor(async () => (await fetch(`${url}/api/offices`)).ok, { what: 'the building to start' });
+    const { offices } = await (await fetch(`${url}/api/offices`)).json();
+    assert.equal(offices.find(x => x.name === 'piso').path, '/o/piso/');
+    // Prefix redirect, page and static files.
+    const red = await fetch(`${url}/o/piso?x=1`, { redirect: 'manual' });
+    assert.equal(red.status, 302);
+    assert.equal(red.headers.get('location'), '/o/piso/?x=1');
+    const page = await fetch(`${url}/o/piso/`);
+    assert.equal(page.status, 200);
+    const html = await page.text();
+    assert.ok(html.includes('href="style.css"') && html.includes('src="app.js"'), 'relative static tags');
+    assert.equal((await fetch(`${url}/o/piso/style.css`)).status, 200);
+    assert.ok((await (await fetch(`${url}/o/piso/app.js`)).text()).includes('const rebase'), 'the bundle carries the prefix logic');
+    // POST with the browser's Origin (the lobby's), JSON body.
+    const post = await fetch(`${url}/o/piso/api/robots`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: url },
+      body: JSON.stringify(libre('viaproxy'))
+    });
+    assert.equal(post.status, 201);
+    assert.equal(post.headers.get('access-control-allow-origin'), null, 'no CORS on proxied paths');
+    await waitFor(async () => (await o.robot('viaproxy')) && o.windows().includes('viaproxy'), { what: 'the robot launched through the proxy' });
+    // Raw upload body streamed through.
+    const up = await fetch(`${url}/o/piso/api/attachments?name=a.txt`, { method: 'POST', headers: { Origin: url }, body: 'hola proxy' });
+    assert.equal(up.status, 201);
+    assert.equal((await up.json()).size, 10);
+    // 404 from the office comes through as is.
+    assert.equal((await fetch(`${url}/o/piso/api/nope`)).status, 404);
+    // SSE: the snapshot arrives first, and the stream stays open until the browser closes it.
+    const ac = new AbortController();
+    const sse = await fetch(`${url}/o/piso/api/events`, { signal: ac.signal });
+    assert.match(sse.headers.get('content-type'), /text\/event-stream/);
+    const reader = sse.body.getReader();
+    let buf = '';
+    while (!buf.includes('\n\n')) buf += new TextDecoder().decode((await reader.read()).value);
+    assert.equal(JSON.parse(buf.split('\n\n')[0].replace(/^data: /, '')).type, 'snapshot');
+    // A later change is pushed through the open stream, unbuffered.
+    await o.api('POST', '/api/config', { maxRobots: 4 });
+    buf = '';
+    while (!buf.includes('"type":"config"')) buf += new TextDecoder().decode((await reader.read()).value);
+    ac.abort();
+    assert.equal((await fetch(`${url}/o/piso/api/setup`)).status, 200, 'the proxy keeps serving after a client closes the stream');
+    // Foreign pages cannot use it.
+    assert.equal((await fetch(`${url}/o/piso/api/robots`, { method: 'POST', headers: { Origin: 'https://evil.example', 'Content-Type': 'application/json' }, body: '{}' })).status, 403);
+    // Stopped and unknown offices.
+    for (const name of ['apagada', 'fantasma']) {
+      const j = await fetch(`${url}/o/${name}/api/setup`);
+      assert.equal(j.status, 502);
+      assert.equal((await j.json()).building, '/');
+      const h = await fetch(`${url}/o/${name}/`, { headers: { Accept: 'text/html' } });
+      assert.equal(h.status, 502);
+      assert.match(await h.text(), /Volver al edificio/);
+    }
+  } finally {
+    proc.kill();
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+});
+
+const paneText = (o, name) =>
+  execFileSync('tmux', ['capture-pane', '-p', '-J', '-S', '-200', '-t', `${o.session}:${name}`], { encoding: 'utf8' });
+
+test('cuaderno: dismissing an active robot asks for notes in the same summary turn; a cold one does not; the origin is marked', async () => {
+  const old = new Date(Date.now() - 2 * 3600e3).toISOString();
+  const o = await startOffice({
+    maxRobots: 4,
+    robots: [
+      { name: 'activo', idx: 0 },
+      { name: 'frio', idx: 1, startedAt: old, lastEventAt: old }
+    ]
+  });
+  try {
+    await turn(o, 'activo', 'hola', 'Hecho.');
+    assert.equal((await o.api('POST', '/api/robots/activo/despedir-con-resumen')).status, 200);
+    await waitFor(async () => /Te vamos a despedir/.test(paneText(o, 'activo')), { what: 'the summary request in its window' });
+    assert.match(paneText(o, 'activo'), /de 0 a 2 notas con `[^`]*memoria proponer`/);
+    // a proposal made while the summary is pending is marked with its origin
+    const p = await o.api('POST', '/api/memoria/propuestas', { titulo: 'Algo reusable', hecho: 'Un hecho.', robot: 'activo' });
+    assert.equal(p.status, 201);
+    // a proposal from a robot that is not being dismissed is not
+    const q = await o.api('POST', '/api/memoria/propuestas', { titulo: 'Otra cosa distinta', hecho: 'Otro hecho.', robot: 'frio' });
+    assert.equal(q.status, 201);
+    const props = (await o.api('GET', '/api/memoria/propuestas')).body.propuestas;
+    assert.equal(props.find(x => x.id === p.body.id).origen, 'al despedirse');
+    assert.equal(props.find(x => x.id === q.body.id).origen, '');
+    // cold: the office builds the summary, nothing is said to the robot
+    const r = await o.api('POST', '/api/robots/frio/despedir-con-resumen');
+    assert.equal(r.body.by, 'oficina');
+    assert.equal((await o.api('GET', '/api/despedidos?all=1')).body.recent.find(a => a.name === 'frio').summaryBy, 'oficina');
+  } finally {
+    await o.stop();
+  }
+});
+
+test('cuaderno: a room note reaches that room search first, stays out of other rooms and survives the room closing', async () => {
+  const o = await startOffice({ maxRobots: 4, robots: [{ name: 'ana', idx: 0 }, { name: 'luz', idx: 1 }] });
+  try {
+    const sala = (await o.api('POST', '/api/salas', { name: 'Epica notas' })).body.id;
+    assert.equal((await o.api('POST', '/api/robots/ana/sala', { sala })).status, 200);
+    // «sala» alone means the room of the robot; outside a room it is refused
+    const p = await o.api('POST', '/api/memoria/propuestas', { titulo: 'Merge de la epica', tema: 'merge', hecho: 'Se fusiona con admin.', alcance: 'sala', robot: 'ana' });
+    assert.equal(p.status, 201);
+    assert.equal((await o.api('POST', '/api/memoria/propuestas', { titulo: 'Sin sala', hecho: 'x', alcance: 'sala', robot: 'luz' })).status, 400);
+    const prop = (await o.api('GET', '/api/memoria/propuestas')).body.propuestas.find(x => x.id === p.body.id);
+    assert.equal(prop.alcance, `sala:${sala}`);
+    // not visible until Fabian approves it
+    assert.equal((await o.api('GET', '/api/memoria?q=merge&robot=ana')).body.results.length, 0);
+    assert.equal((await o.api('POST', `/api/memoria/propuestas/${p.body.id}/aprobar`, {})).status, 200);
+    await o.api('POST', '/api/memoria/propuestas', { titulo: 'Merge general', tema: 'merge', hecho: 'Hecho de la oficina entera.' });
+    const general = (await o.api('GET', '/api/memoria/propuestas')).body.propuestas[0];
+    await o.api('POST', `/api/memoria/propuestas/${general.id}/aprobar`, {});
+    const ids = async q => (await o.api('GET', `/api/memoria?q=merge${q}`)).body.results.map(n => n.id);
+    assert.deepEqual(await ids('&robot=ana'), [p.body.id, general.id], 'its room first');
+    assert.deepEqual(await ids('&robot=luz'), [general.id], 'another robot does not get it');
+    assert.deepEqual(await ids(''), [general.id]);
+    assert.deepEqual(await ids(`&sala=${sala}`), [p.body.id, general.id], 'searching the room explicitly');
+    // closing the room keeps the note, still filterable by its scope
+    await o.api('DELETE', '/api/robots/ana');
+    assert.equal((await o.api('DELETE', `/api/salas/${sala}`)).status, 200);
+    const notas = (await o.api('GET', '/api/memoria/notas')).body.notas;
+    assert.equal(notas.filter(n => n.alcance === `sala:${sala}`).length, 1);
+  } finally {
+    await o.stop();
+  }
+});
+
+/* ---------- models and effort ---------- */
+
+test('models: GET /api/modelos lists the base three plus the account extras (Fable last and special), per account', async () => {
+  const o = await startOffice({ accounts: ['b'], claudeJson: { additionalModelOptionsCache: FABLE }, accountJsons: { b: '{ roto' } });
+  try {
+    const main = (await o.api('GET', '/api/modelos')).body;
+    assert.deepEqual(main.modelos.map(m => m.value), ['opus', 'sonnet', 'haiku', 'fable']);
+    assert.equal(main.modelos.at(-1).special, true);
+    assert.match(main.modelos.at(-1).description, /Fable 5\.2/);
+    assert.deepEqual(main.esfuerzos, ['low', 'medium', 'high', 'xhigh', 'max']);
+    const b = (await o.api('GET', '/api/modelos?cuenta=b')).body;
+    assert.deepEqual(b.modelos.map(m => m.value), ['opus', 'sonnet', 'haiku'], 'its own .claude.json is broken: only the base three');
+    assert.equal((await o.api('GET', '/api/modelos?cuenta=nada')).body.modelos.length, 4, 'an unknown account falls back to the principal');
+  } finally {
+    await o.stop();
+  }
+});
+
+test('models: a robot launches with --model fable --effort high, keeps its birth data, and junk or unlisted values are dropped', async () => {
+  const o = await startOffice({ maxRobots: 4, claudeJson: { additionalModelOptionsCache: FABLE } });
+  try {
+    await o.api('POST', '/api/robots', { ...libre('caro', 'Tarea con fable'), modelPick: 'fable', effortPick: 'high' });
+    await o.api('POST', '/api/robots', { ...libre('raro', 'Tarea con basura'), modelPick: '--dangerously-skip-permissions', effortPick: 'high --x' });
+    const call = text => waitFor(() => o.claudeCalls().find(c => c.includes(text)), { what: `Claude abierto para ${text}` });
+    assert.match(await call('Tarea con fable'), /--model fable --effort high /);
+    const junk = await call('Tarea con basura');
+    assert.doesNotMatch(junk, /--model|--effort|dangerously/);
+    const r = await o.robot('caro');
+    assert.equal(r.modelPick, 'fable');
+    assert.equal(r.effortPick, 'high');
+    assert.deepEqual({ ...r.born, at: 0 }, { ai: 'claude', account: '', model: 'fable', effort: 'high', at: 0 });
+    assert.equal((await o.robot('raro')).modelPick, '');
+    assert.equal((await o.robot('raro')).effortPick, '');
+  } finally {
+    await o.stop();
+  }
+});
+
+test('models: a model the account does not list is dropped, and effort reaches routines and team requests', async () => {
+  const o = await startOffice({ maxRobots: 4 });
+  try {
+    await o.api('POST', '/api/robots', { ...libre('sinfable', 'Tarea sin fable en la lista'), modelPick: 'fable', effortPick: 'max' });
+    const c = await waitFor(() => o.claudeCalls().find(x => x.includes('Tarea sin fable en la lista')), { what: 'its launch' });
+    assert.doesNotMatch(c, /--model/);
+    assert.match(c, /--effort max /);
+    const sch = { mode: 'every', everyMin: 60 };
+    const id = (await o.api('POST', '/api/routines', { type: 'agenda', name: 'esf', text: 'Rutina con esfuerzo', schedule: sch, effortPick: 'low', modelPick: 'haiku' })).body.id;
+    assert.equal((await o.snapshot()).routines.find(x => x.id === id).effortPick, 'low');
+    await o.api('POST', '/api/robots', libre('padre', 'Padre del equipo'));
+    const req = await o.api('POST', '/api/robots/padre/encargos', {
+      encargos: [{ nombre: 'hijo', titulo: 'Hijo', encargo: 'Trabajo con esfuerzo', esfuerzo: 'xhigh', modelo: 'sonnet' }]
+    });
+    assert.equal(req.status, 202);
+    assert.equal((await o.api('POST', `/api/robots/padre/encargos/${req.body.id}`, { decision: 'approve' })).status, 200);
+    const kid = await waitFor(() => o.claudeCalls().find(x => x.includes('Trabajo con esfuerzo')), { what: 'the child launch' });
+    assert.match(kid, /--model sonnet --effort xhigh /);
+    assert.equal((await o.robot('hijo')).effortPick, 'xhigh');
+  } finally {
+    await o.stop();
+  }
+});
+
+test('coordinador: model and effort are chosen from the account list and go to claude -p; a saved one that is gone falls back', async () => {
+  const o = await coordOffice({ claudeJson: { additionalModelOptionsCache: FABLE } });
+  try {
+    const g0 = (await o.api('GET', '/api/coordinador')).body;
+    assert.equal(g0.model, 'haiku');
+    assert.equal(g0.effort, '');
+    assert.deepEqual(g0.models.map(m => m.value), ['opus', 'sonnet', 'haiku', 'fable']);
+    assert.equal((await o.api('POST', '/api/coordinador/modelo', { model: 'gpt' })).status, 400);
+    assert.equal((await o.api('POST', '/api/coordinador/modelo', { effort: 'ultra' })).status, 400);
+    assert.equal((await o.api('POST', '/api/coordinador/modelo', { model: 'fable', effort: 'high' })).status, 200);
+    await o.api('POST', '/api/coordinador/mensaje', { text: 'hola' });
+    const a = o.coordCalls()[0].args;
+    assert.equal(a[a.indexOf('--model') + 1], 'fable');
+    assert.equal(a[a.indexOf('--effort') + 1], 'high');
+    // default: no --effort at all
+    await o.api('POST', '/api/coordinador/modelo', { model: 'haiku', effort: '' });
+    await o.api('POST', '/api/coordinador/mensaje', { text: 'otra' });
+    assert.ok(!o.coordCalls()[1].args.includes('--effort'));
+  } finally {
+    await o.stop();
+  }
+  const gone = await coordOffice({ files: { 'coordinador.json': JSON.stringify({ model: 'fable', effort: 'max', messages: [] }) } });
+  try {
+    const g = (await gone.api('GET', '/api/coordinador')).body;
+    assert.equal(g.model, 'haiku', 'Fable is no longer offered: Haiku');
+    await gone.api('POST', '/api/coordinador/mensaje', { text: 'hola' });
+    const a = gone.coordCalls()[0].args;
+    assert.equal(a[a.indexOf('--model') + 1], 'haiku');
+  } finally {
+    await gone.stop();
+  }
+});
+
+test('coordinador: Fable and max effort in a proposed encargo are dropped unless the message asked for them', async () => {
+  const o = await coordOffice({ claudeJson: { additionalModelOptionsCache: FABLE } });
+  try {
+    const a = (await o.api('POST', '/api/coordinador/mensaje', { text: 'lanza un robot caro' })).body;
+    assert.equal(a.actions.length, 1);
+    assert.doesNotMatch(a.actions[0].summary, /fable|esfuerzo/);
+    const g = (await o.api('GET', '/api/coordinador')).body;
+    assert.ok(g.messages.some(m => /Quité Fable de la orden/.test(m.text)) && g.messages.some(m => /esfuerzo máximo/.test(m.text)));
+    assert.match(o.coordCalls()[0].prompt, /Modelos disponibles para los encargos: opus, sonnet, haiku, fable\. Esfuerzos: low, medium, high, xhigh, max/);
+    const b = (await o.api('POST', '/api/coordinador/mensaje', { text: 'lanza un robot con fable y esfuerzo máximo' })).body;
+    assert.match(b.actions[0].summary, /con fable/);
+    assert.match(b.actions[0].summary, /esfuerzo max/);
+    assert.equal((await o.api('POST', `/api/coordinador/accion/${b.actions[0].id}`, { decision: 'hacer' })).status, 200);
+    const call = await waitFor(() => o.claudeCalls().find(c => c.includes('Responde solo: ok')), { what: 'the robot launch' });
+    assert.match(call, /--model fable --effort max /);
+  } finally {
+    await o.stop();
+  }
+});
+
+test('building coordinator: model and effort from the lobby account list reach claude -p', async () => {
+  const b = await buildingRig();
+  try {
+    const v0 = await b.view();
+    assert.equal(v0.model, 'haiku');
+    assert.deepEqual(v0.models.map(m => m.value), ['opus', 'sonnet', 'haiku', 'fable']);
+    assert.deepEqual(v0.efforts, ['low', 'medium', 'high', 'xhigh', 'max']);
+    assert.equal((await b.api('POST', '/api/edificio/coordinador/modelo', { effort: 'ultra' })).status, 400);
+    assert.equal((await b.api('POST', '/api/edificio/coordinador/modelo', { model: 'fable', effort: 'medium' })).status, 200);
+    await b.ask('hola');
+    const a = b.calls()[0].args;
+    assert.equal(a[a.indexOf('--model') + 1], 'fable');
+    assert.equal(a[a.indexOf('--effort') + 1], 'medium');
+    assert.match(b.calls()[0].prompt, /Modelos disponibles para los encargos: opus, sonnet, haiku, fable/);
+  } finally {
+    await b.stop();
+  }
+});
+
+/* ---------- hot model and effort change, and the page version ---------- */
+const paneOf = (o, name) => execFileSync('tmux', ['capture-pane', '-p', '-t', `${o.session}:${name}`]).toString();
+const BORN = { ai: 'claude', account: '', model: 'opus', effort: 'medium' };
+
+test('hot change: a waiting robot gets /model and /effort typed in its console, picks follow and born stays', async () => {
+  const o = await startOffice({ robots: [{ name: 'quieto', state: 'done', born: BORN, modelPick: 'opus', effortPick: 'medium' }] });
+  try {
+    const r = await o.api('POST', '/api/robots/quieto/modelo', { modelo: 'sonnet', esfuerzo: 'high' });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.applied, true);
+    await waitFor(() => /\/effort high/.test(paneOf(o, 'quieto')), { what: 'the commands in the console' });
+    const pane = paneOf(o, 'quieto');
+    assert.match(pane, /\/model sonnet/);
+    assert.ok(pane.indexOf('/model sonnet') < pane.indexOf('/effort high'), 'model first, then effort');
+    const v = await o.robot('quieto');
+    assert.equal(v.modelPick, 'sonnet');
+    assert.equal(v.effortPick, 'high');
+    assert.deepEqual(v.born, BORN, 'born keeps what it was launched with');
+    assert.equal(v.liveQueued, null);
+    // If Claude Code reports the local command as a prompt, it is not a turn: the robot stays as it was.
+    await o.hook('quieto', { hook_event_name: 'UserPromptSubmit', prompt: '/model sonnet' });
+    assert.equal((await o.robot('quieto')).state, 'done');
+  } finally {
+    await o.stop();
+  }
+});
+
+test('hot change: a working robot queues the change and gets it when its turn closes', async () => {
+  const o = await startOffice({ robots: [{ name: 'ocupado', state: 'done' }] });
+  try {
+    await o.hook('ocupado', { hook_event_name: 'UserPromptSubmit', prompt: 'haz algo largo' });
+    await waitFor(async () => (await o.robot('ocupado')).state === 'working', { what: 'working' });
+    const r = await o.api('POST', '/api/robots/ocupado/modelo', { esfuerzo: 'low' });
+    assert.equal(r.status, 202);
+    assert.equal(r.body.queued, true);
+    await sleep(800);
+    assert.doesNotMatch(paneOf(o, 'ocupado'), /\/effort/, 'nothing typed in the middle of a turn');
+    const v = await o.robot('ocupado');
+    assert.deepEqual(v.liveQueued, { effort: 'low' });
+    assert.equal(v.effortPick, 'low', 'a relay launched now would already use it');
+    await o.hook('ocupado', { hook_event_name: 'Stop', last_assistant_message: 'listo' });
+    await waitFor(() => /\/effort low/.test(paneOf(o, 'ocupado')), { what: 'the queued command after the turn' });
+    assert.equal((await o.robot('ocupado')).liveQueued, null);
+  } finally {
+    await o.stop();
+  }
+});
+
+test('hot change: junk is refused and nothing reaches the console', async () => {
+  const o = await startOffice({ robots: [{ name: 'serio', state: 'done', modelPick: 'opus' }] });
+  try {
+    const bad = [{}, { modelo: 'gpt-9' }, { modelo: '--dangerously-skip-permissions' }, { esfuerzo: 'ultra' }, { esfuerzo: 'low\n/clear' }, { modelo: 'opus; rm -rf /' }];
+    for (const b of bad) assert.equal((await o.api('POST', '/api/robots/serio/modelo', b)).status, 409, JSON.stringify(b));
+    assert.equal((await o.api('POST', '/api/robots/nadie/modelo', { modelo: 'opus' })).status, 404);
+    await sleep(500);
+    assert.doesNotMatch(paneOf(o, 'serio'), /\/(model|effort|clear)/);
+    assert.equal((await o.robot('serio')).modelPick, 'opus');
+  } finally {
+    await o.stop();
+  }
+});
+
+test('hot change: Fable from the account list is accepted and the coordinator order runs it', async () => {
+  const o = await startOffice({ robots: [{ name: 'fino', state: 'done' }], claudeJson: { additionalModelOptionsCache: FABLE } });
+  try {
+    assert.equal((await o.api('POST', '/api/robots/fino/modelo', { modelo: 'fable' })).status, 200);
+    await waitFor(() => /\/model fable/.test(paneOf(o, 'fino')), { what: 'fable in the console' });
+    const ex = await fetch(`${o.url}/api/coordinador/ejecutar`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-office-building': 'coordinador-edificio' },
+      body: JSON.stringify({ action: { tipo: 'modelo-robot', robot: 'fino', modelo: 'haiku' } })
+    });
+    assert.equal(ex.status, 200);
+    await waitFor(() => /\/model haiku/.test(paneOf(o, 'fino')), { what: 'the coordinator order in the console' });
+  } finally {
+    await o.stop();
+  }
+});
+
+test('page version: the snapshot and the served bundle carry the same build', async () => {
+  const o = await startOffice();
+  try {
+    const s = await o.snapshot();
+    assert.match(s.version.build, /^[0-9a-f]{12}$/);
+    assert.ok(s.version.boot);
+    const js = await (await fetch(`${o.url}/app.js`)).text();
+    assert.ok(js.includes(`const PAGE_BUILD = '${s.version.build}';`), 'the page knows the build it runs');
+    assert.equal((await o.snapshot()).version.boot, s.version.boot, 'one boot id per process');
+  } finally {
+    await o.stop();
   }
 });

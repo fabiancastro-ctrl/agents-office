@@ -128,6 +128,9 @@ function view(r, withLog = false) {
     permissionMode: r.permissionMode,
     tools: r.tools || [],
     modelPick: r.modelPick || '',
+    effortPick: r.effortPick || '',
+    liveQueued: r.liveQueued || null, // model/effort change waiting for the turn to close (modelo-vivo.mjs)
+    born: r.born || null, // how it was launched (ai, account, model, effort); null for robots from before it was stored
     account: r.account || '',
     startAccount: r.request?.account ?? r.account ?? '', // the account it was launched on (resolved: '' = principal)
     limit: limitView(r),

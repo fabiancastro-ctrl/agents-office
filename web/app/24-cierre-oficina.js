@@ -165,7 +165,7 @@ function oficinaPanel() {
       <p class="note">Va a la Papelera (se recupera de ahí). Nunca toca lo de hoy, lo de un robot que está en la oficina, las salas abiertas o archivadas, tus rutinas ni tus estadísticas. De los eventos crudos se guarda antes lo que arma el uso por semana.${c.last ? ` Última limpieza: ${esc(new Date(c.last).toLocaleString('es'))} (${c.lastMoved || 0} elementos, ${fmtBytesW(c.lastBytes || 0)}).` : ''}</p></section>
     <section class="dlg-sec"><h4>Respaldo</h4>
       <p>Guarda en un archivo tus rutinas, encargos frecuentes, mensajes «para enviar», el nombre, estilo y tope de la oficina y la apariencia de los robots que están ahora. Sirve para pasarlos a otro computador o a otra oficina.</p>
-      <div class="row"><a class="btn sm" href="/api/respaldo" download>${icon('down')} Descargar respaldo</a><label class="btn sm" for="bk-file">${icon('up')} Importar respaldo…</label><input type="file" id="bk-file" accept=".json,application/json" hidden></div>
+      <div class="row"><a class="btn sm" href="${rebase('/api/respaldo')}" download>${icon('down')} Descargar respaldo</a><label class="btn sm" for="bk-file">${icon('up')} Importar respaldo…</label><input type="file" id="bk-file" accept=".json,application/json" hidden></div>
       ${
         imp
           ? `<div class="bk-imp"><p><b>${esc(imp.file)}</b> (de ${esc(new Date(imp.data.at).toLocaleString('es'))}): ${imp.data.routines?.length || 0} rutinas · ${imp.data.favorites?.length || 0} frecuentes · ${imp.data.pins?.length || 0} para enviar · ${Object.keys(imp.data.looks || {}).length} apariencias · ${Object.keys(imp.data.cuaderno?.notas || {}).length} notas.</p>

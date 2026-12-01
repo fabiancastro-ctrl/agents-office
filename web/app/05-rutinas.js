@@ -1,7 +1,7 @@
 /* ---------- rutinas ---------- */
 const DAYN = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
 const daysTxt = ds => {
-  const s = [...(ds || [])].sort().join();
+  const s = (ds || []).toSorted().join();
   return s === '0,1,2,3,4,5,6' ? 'todos los días' : s === '1,2,3,4,5' ? 'días hábiles' : (ds || []).map(d => DAYN[d]).join(', ');
 };
 function schedTxt(sch, everyMin) {
@@ -155,16 +155,16 @@ const dayChips = (pre, sel) =>
 function cronPanel() {
   const cards = st.routines
     .map(
-      rt => `<div class="rt-card ${rt.type === 'wake' ? 'wake' : ''}${rtUi.edit === rt.id ? ' editing' : ''}">
-      <div class="top-r"><div class="ring ${rt.paused ? 'paused' : ''} ${rt.running ? 'running' : ''}" data-ring="${rt.id}"></div><b>${esc(rt.name)}</b></div>
-      ${routineSummary(rt)
+      rt => `<details class="rt-card ${rt.type === 'wake' ? 'wake' : ''}${rtUi.edit === rt.id ? ' editing' : ''}"${rtUi.edit === rt.id ? ' open' : ''}>
+      <summary><span class="ring ${rt.paused ? 'paused' : ''} ${rt.running ? 'running' : ''}" data-ring="${rt.id}"></span><b>${esc(rt.name)}</b><span class="rt-sch">${esc(schedTxt(rt.schedule, rt.everyMin))}</span><span class="rt-st" data-next="${rt.id}"></span></summary>
+      <div class="rt-body">${routineSummary(rt)
         .map(l => `<div class="sub-h">${esc(l)}</div>`)
         .join('')}
       <div class="sub-h ${rt.lastRun?.error ? 'rt-err' : ''}">${esc(lastRunText(rt))}</div>
-      <div class="sub-h" data-next="${rt.id}"></div>
       ${historyHtml(rt)}
       <div class="row"><button class="btn sm" data-rt="run" data-id="${rt.id}" ${rt.running ? 'disabled' : ''}>${rt.type === 'agenda' ? 'Correr ahora' : 'Revisar ahora'}</button><button class="btn sm" data-rt="pause" data-id="${rt.id}">${rt.paused ? (rt.fired || rt.doneOnce ? 'Volver a activar' : 'Reanudar') : 'Pausar'}</button><button class="btn sm" data-rt="edit" data-id="${rt.id}">Editar</button><button class="btn sm" data-rt="dup" data-id="${rt.id}">Duplicar</button><button class="btn sm danger" data-rt="delete" data-id="${rt.id}">Eliminar</button></div>
-    </div>`
+      </div>
+    </details>`
     )
     .join('');
   const robotsOpt = [...st.robots.values()]
@@ -180,11 +180,12 @@ function cronPanel() {
     )
     .join('');
   return `<div class="dlg-head"><h3>Rutinas</h3><p><b>Vigilar PRs</b> y <b>Despertador</b> revisan con <code>gh</code> y Nexus sin gastar cuota: solo gastan cuando despiertan o lanzan a un robot. <b>Tarea programada</b> lanza un robot en cada ejecución (gasta siempre): úsala con horario.</p></div>
-    ${cards ? `<section class="dlg-sec"><h4>Rutinas creadas</h4><div class="rt-grid">${cards}</div></section>` : ''}
+    ${cards ? `<section class="dlg-sec"><h4>Rutinas creadas</h4><div class="rt-list">${cards}</div></section>` : ''}
     <form class="dlg-sec" id="rt-form">
       <h4>${rtUi.edit ? `Editando «${esc(st.routines.find(r => r.id === rtUi.edit)?.name || '')}»` : 'Nueva rutina'}</h4>
       ${rtUi.edit ? '' : `<div class="row tpl"><span class="flabel">Plantillas</span><button class="btn sm" type="button" data-preset="mios">Mis PRs cada mañana</button><button class="btn sm" type="button" data-preset="author">PRs de alguien → /review-deep</button><button class="btn sm" type="button" data-preset="merge">Avísame cuando se mergee un PR</button><button class="btn sm" type="button" data-preset="approve">Sigue con un robot cuando aprueben su PR</button><button class="btn sm" type="button" data-preset="agenda">Tarea programada que delega</button></div>`}
       <div class="fgrid">
+        <h5 class="rt-h full">General</h5>
         <div class="seg full" role="radiogroup" aria-label="Tipo de rutina">
           <label><input type="radio" name="rttype" id="rt-type-watch" value="watch" checked ${rtUi.edit ? 'disabled' : ''}>Vigilar PRs</label>
           <label><input type="radio" name="rttype" id="rt-type-agenda" value="agenda" ${rtUi.edit ? 'disabled' : ''}>Tarea programada</label>
@@ -192,10 +193,11 @@ function cronPanel() {
         </div>
         <div class="field"><label for="rt-name">Nombre</label><input id="rt-name" placeholder="se genera solo"></div>
         <div class="field"><label for="rt-mode">Permisos de los robots</label><select id="rt-mode"><option value="">Heredar tu modo</option><option value="default">Preguntar (default)</option><option value="acceptEdits">Aceptar ediciones</option><option value="plan">Solo planear</option></select></div>
-        <div class="field"><label for="rt-model">Modelo de los robots</label><select id="rt-model"><option value="">Por defecto (el de Claude)</option><option value="opus">Opus</option><option value="sonnet">Sonnet</option><option value="haiku">Haiku</option></select></div>
+        ${modelFields('rt-model', 'rt-effort', { label: 'Modelo de los robots', effortLabel: 'Esfuerzo de los robots' })}
         ${accountField('rt-account', 'Cuenta de los robots')}
 
         <div class="fgrid full" id="g-sched">
+          <h5 class="rt-h full">Cuándo corre</h5>
           <div class="seg full" role="radiogroup" aria-label="Cuándo corre">
             <label><input type="radio" name="rtwhen" id="rt-when-every" value="every" checked>Cada N minutos</label>
             <label><input type="radio" name="rtwhen" id="rt-when-daily" value="daily">A una hora</label>
@@ -209,6 +211,7 @@ function cronPanel() {
         </div>
 
         <div class="fgrid full" id="g-watch">
+          <h5 class="rt-h full">Qué vigilar</h5>
           <div class="field"><label for="rt-where">Dónde buscar</label><select id="rt-where"><option value="repo">En un repositorio</option><option value="org">En toda la organización</option></select></div>
           <div class="field" id="f-rt-repo"><label for="rt-repo">Repositorio (owner/nombre)</label><input id="rt-repo" placeholder="DROPI-SAS/dropi-specs" autocomplete="off"></div>
           <div class="field" id="f-rt-owner" hidden><label for="rt-owner">Organización</label><input id="rt-owner" value="DROPI-SAS" autocomplete="off"></div>
@@ -220,6 +223,7 @@ function cronPanel() {
               ([k, l]) => `<label><input type="checkbox" id="rt-ev-${k}" ${k === 'new' || k === 'commits' ? 'checked' : ''}>${l}</label>`
             )
             .join('')}</span><small class="muted">Por comentarios nuevos lanza como mucho un robot por PR cada 30 min.</small></div>
+          <h5 class="rt-h full">Qué hace el robot con cada PR</h5>
           <div class="seg full" role="radiogroup" aria-label="Qué hace el robot con cada PR">
             <label><input type="radio" name="rtkind" id="rt-kind-skill" value="skill" checked>Skill por cada PR</label>
             <label><input type="radio" name="rtkind" id="rt-kind-libre" value="libre">Tarea libre por cada PR</label>
@@ -232,6 +236,7 @@ function cronPanel() {
         </div>
 
         <div class="fgrid full" id="g-agenda" hidden>
+          <h5 class="rt-h full">Qué hace el robot</h5>
           <div class="field full"><label for="rt-agenda">Instrucciones</label><textarea id="rt-agenda" rows="5" data-ac placeholder="Ej.: busca los PRs abiertos de karol en DROPI-SAS y pásale a otro robot un /review-deep por cada uno que no hayas procesado"></textarea></div>
           <label class="check full"><input type="checkbox" id="rt-delegate" checked> Puede pasarle trabajo a otros robots de la oficina</label>
           <div class="field full"><label for="rt-gate">Lanzar solo si cambia (opcional, no gasta cuota)</label><input id="rt-gate" placeholder="Ej.: gh pr list -R NR-2-0/nr-qa --search review-requested:@me --json number,headRefOid" autocomplete="off"><small class="muted">Un comando de shell que corre antes en tu carpeta de trabajo. Si su salida es la misma que la vez anterior, no se lanza ningún robot.</small></div>
@@ -239,6 +244,7 @@ function cronPanel() {
         </div>
 
         <div class="fgrid full" id="g-wake" hidden>
+          <h5 class="rt-h full">Cuándo despertar y qué hacer</h5>
           <div class="field"><label for="rt-c-kind">Esperar a que…</label><select id="rt-c-kind"><option value="pr">un PR…</option><option value="nexus">un ticket de Nexus…</option><option value="time">llegue una hora</option></select></div>
           <div class="field" id="f-c-ref"><label for="rt-c-ref">PR</label><input id="rt-c-ref" data-ac placeholder="nr-frontend#472, owner/repo#12 o la URL" autocomplete="off"></div>
           <div class="field" id="f-c-event"><label for="rt-c-event">Cuando</label><select id="rt-c-event">${Object.entries(WAKE_EV)
@@ -278,7 +284,7 @@ function routineBody() {
               everyMin: Number(val('rt-every')),
               ...(chk('rt-hours') ? { hours: { from: val('rt-h-from'), to: val('rt-h-to'), days: daysOf('rt-hday') } } : {})
             };
-  const common = { type, name: val('rt-name').trim() || undefined, schedule, permissionMode: val('rt-mode'), modelPick: val('rt-model'), account: val('rt-account') };
+  const common = { type, name: val('rt-name').trim() || undefined, schedule, permissionMode: val('rt-mode'), modelPick: val('rt-model'), effortPick: val('rt-effort'), account: val('rt-account') };
   if (type === 'agenda') return { ...common, text: val('rt-agenda'), delegate: chk('rt-delegate'), gate: val('rt-gate') };
   if (type === 'wake') {
     const ck = val('rt-c-kind'),
@@ -325,6 +331,7 @@ function fillRoutineForm(rt, dup) {
   setField('rt-name', dup ? `${rt.name} (copia)` : rt.name);
   setField('rt-mode', rt.permissionMode || '');
   setField('rt-model', rt.modelPick || '');
+  setField('rt-effort', rt.effortPick || '');
   setField('rt-account', rt.account || '');
   const sch = rt.schedule || { mode: 'every', everyMin: rt.everyMin || 30 };
   setField(`rt-when-${sch.mode}`, true);
@@ -413,7 +420,7 @@ onClick('[data-rt-preview]', async pv => {
           : `<b>Próximas ejecuciones:</b> ${r.next.map(when).join(' · ') || 'ninguna'} <small class="muted">(cada una lanza un robot y gasta cuota)</small>`;
     rtUi.preview = box.innerHTML;
   } catch {
-    box.innerHTML = '';
+    box.replaceChildren();
   } finally {
     pv.disabled = false;
   }

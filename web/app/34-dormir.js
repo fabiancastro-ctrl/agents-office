@@ -4,27 +4,27 @@
 // «Dormido: Xh sin actividad» (isSleepy, 12-panel.js): aquello es un robot quieto; esto, uno que tú mandaste a dormir.
 const dormModal = {};
 function closeDormModal() {
-  dormModal.el?.remove();
+  const el = dormModal.el;
   dormModal.el = null;
+  if (el?.open) el.close();
+  el?.remove();
 }
 function openDormModal(html) {
   closeDormModal();
-  const el = document.createElement('div');
+  const el = document.createElement('dialog');
   el.className = 'modal dorm-modal';
-  el.innerHTML = `<div class="card dorm-card" role="dialog" aria-modal="true">${html}</div>`;
+  el.innerHTML = `<div class="card dorm-card">${html}</div>`;
   el.addEventListener('click', e => {
     if (e.target === el || e.target.closest('[data-dm-close]')) closeDormModal();
   });
+  el.addEventListener('close', () => {
+    if (dormModal.el === el) closeDormModal(); // Escape: the browser closed it
+  });
   document.body.appendChild(el);
+  openDialog(el);
   dormModal.el = el;
   return el;
 }
-document.addEventListener('keydown', e => {
-  if (e.key === 'Escape' && dormModal.el) {
-    e.stopPropagation();
-    closeDormModal();
-  }
-});
 
 // Fecha local para <input type="datetime-local"> (AAAA-MM-DDTHH:MM).
 const toLocalInput = t => {

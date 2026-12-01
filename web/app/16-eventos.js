@@ -133,7 +133,7 @@ MAP.addEventListener('keydown', e => {
   const nf = e.target.closest?.('[data-sala-note-form]');
   if (nf) {
     e.stopPropagation();
-    if (e.key === 'Enter' && !e.shiftKey) {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
       saveSalaNote(nf);
     }
@@ -155,6 +155,10 @@ MAP.addEventListener('keydown', e => {
   else select(e.target.dataset.name);
 });
 
+// Changing the account of a form shows that account's models.
+PANEL.addEventListener('change', e => {
+  if (e.target.id === 'job-account' || e.target.id === 'rt-account') refreshPickers(e.target.value, e.target.closest('.dlg, form, .panel') || PANEL);
+});
 PANEL.addEventListener('change', e => {
   if (e.target.name === 'inboxf') {
     st.inboxFilter = e.target.value;
@@ -176,7 +180,7 @@ PANEL.addEventListener('keydown', e => {
     e.preventDefault();
     return enterSala(e.target.dataset.sala);
   }
-  if (e.key === 'Enter' && !e.shiftKey && (e.target.id === 'chat-in' || e.target.id === 'sala-in')) {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && (e.target.id === 'chat-in' || e.target.id === 'sala-in')) {
     e.preventDefault();
     e.target.form.requestSubmit();
   }
@@ -235,6 +239,7 @@ PANEL.addEventListener('submit', async e => {
         };
     if ($('#job-artifact')?.checked) body.tools = ['artifact'];
     if ($('#job-model')?.value) body.modelPick = $('#job-model').value;
+    if ($('#job-effort')?.value) body.effortPick = $('#job-effort').value;
     if ($('#job-account')?.value) body.account = $('#job-account').value;
     body.origin = 'Lanzado por ti desde «Nuevo encargo»';
     body.queue = true; // con la oficina llena, espera en la puerta en vez de dar error
@@ -326,6 +331,7 @@ PANEL.addEventListener('submit', async e => {
         );
     } catch {
       $('#sala-in').value = t;
+      grow($('#sala-in'));
     }
   }
   if (e.target.id === 'sala-job') {
@@ -367,6 +373,7 @@ PANEL.addEventListener('submit', async e => {
       refreshTray(name);
     } catch {
       $('#chat-in').value = t;
+      grow($('#chat-in'));
     }
   }
 });
@@ -423,7 +430,7 @@ PANEL.addEventListener('click', async e => {
     const { mode, map } = st.inboxOpenMap,
       k = tg.dataset.ibToggle;
     map[k] = tg.getAttribute('aria-expanded') !== 'true';
-    prefSet('inboxOpen.' + mode, JSON.stringify(map));
+    prefSet('inboxOpen.' + mode, JSON.stringify(map), true);
     return renderPanel();
   }
   const ib = e.target.closest('[data-inbox]');
@@ -610,7 +617,7 @@ $('#office-name').addEventListener('click', () => {
     renderOfficeName();
   };
   input.addEventListener('keydown', e => {
-    if (e.key === 'Enter') finish(true);
+    if (e.key === 'Enter' && !e.isComposing) finish(true);
     else if (e.key === 'Escape') finish(false);
     e.stopPropagation();
   });
@@ -647,6 +654,13 @@ $('#dlg-close').addEventListener('click', () => select(null));
 $('#dialog').addEventListener('mousedown', e => {
   if (e.target.id === 'dialog') select(null);
 });
+// Escape (or any other way the browser closes it) closes the window like the ✕ does; the first-run setup cannot be closed.
+$('#dialog').addEventListener('cancel', e => {
+  if (needsSetup()) e.preventDefault();
+});
+$('#dialog').addEventListener('close', () => {
+  if (!$('#dialog').open && st.selected) select(null); // open again = a view switch in the same tick, not a close
+});
 
 let modalPath = null;
 // Exportar conversación: el daemon escribe el .md en docs/conversaciones-robots/ y aquí se abre para verlo.
@@ -674,7 +688,7 @@ async function showDoc(p, inboxId) {
       : doc.text;
     modalMd = !doc.binary && /\.(md|markdown)$/i.test(p) && window.marked && window.DOMPurify ? doc.text : null;
     renderDocBody();
-    $('#modal').hidden = false;
+    openDialog($('#modal'));
     $('#modal-close').focus();
     // Abrir un documento de la bandeja lo marca como visto.
     const item = st.inbox.find(x => (inboxId ? x.id === inboxId : x.path === p) && x.status !== 'visto');
@@ -717,16 +731,19 @@ $('#modal-fmt').addEventListener('click', () => {
 $('#modal-reveal').addEventListener('click', () => {
   if (modalPath) api('POST', '/api/reveal', { path: modalPath }).catch(() => {});
 });
-$('#modal-close').addEventListener('click', () => ($('#modal').hidden = true));
+$('#modal-close').addEventListener('click', () => $('#modal').close());
 $('#modal').addEventListener('click', e => {
-  if (e.target.id === 'modal') $('#modal').hidden = true;
+  if (e.target.id === 'modal') $('#modal').close();
 });
 document.addEventListener('keydown', e => {
-  if (e.key !== 'Escape') return;
-  if (!$('#keys')?.hidden && $('#keys')) $('#keys').hidden = true;
-  else if (!$('#modal').hidden)
-    $('#modal').hidden = true; // primero el documento, luego la ventana
-  else if (st.selected) select(null);
+  if (e.key !== 'Escape' || menuOpen()) return; // an open menu takes the Escape (the browser closes it)
+  const keys = $('#keys');
+  if (keys && !keys.hidden) {
+    e.preventDefault(); // this Escape is the shortcuts box's: it must not also close the dialog under it
+    return hideFloat(keys);
+  }
+  if (document.querySelector('dialog[open]')) return; // the browser closes the topmost dialog (document first, then the window)
+  if (st.selected) select(null);
   else if (zoom.follow) stopFollow();
   else if (st.view) leaveSala();
 });

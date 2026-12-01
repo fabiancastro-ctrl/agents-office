@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import { console_, maxRobots, now, robots, trunc } from './base.mjs';
 import { broadcast, emit } from './estado.mjs';
 import { log, saveState } from './persistencia.mjs';
-import { cleanTitle, normModel, normTools } from './turno.mjs';
+import { cleanTitle, normEffort, normModel, normTools } from './turno.mjs';
 import { inheritAccount, normAccountInput } from './cuentas.mjs';
 import { launch, launching, say } from './tmux.mjs';
 import {
@@ -21,6 +21,7 @@ import {
   writeRoster
 } from './salas.mjs';
 import { readBody, send } from './http.mjs';
+import { isCoordName } from './coordinador-puro.mjs';
 
 /* ---------- robots que lanza un robot ---------- */
 // Un robot puede pedirle a la oficina robots nuevos (cada uno con su consola y su contexto) en vez de subagentes.
@@ -82,7 +83,8 @@ const validName = n => {
   const s = String(n ?? '')
     .trim()
     .toLowerCase();
-  return /^[a-z0-9-]{1,20}$/.test(s) ? s : '';
+  // A child asked as «coordinador» gets a generated name instead: that one is reserved for the office coordinator.
+  return /^[a-z0-9-]{1,20}$/.test(s) && !isCoordName(s) ? s : '';
 };
 function uniqueName(base) {
   if (!base) return undefined;
@@ -107,6 +109,7 @@ function requestSpawn(r, body) {
         name: validName(x.nombre ?? x.name) || kidName(title, text),
         tools: normTools(x.herramientas ?? x.tools),
         modelPick: normModel(x.modelo ?? x.model),
+        effortPick: normEffort(x.esfuerzo ?? x.effort),
         account: inheritAccount(x.cuenta ?? x.account, r.account)
       };
     })
@@ -160,6 +163,7 @@ async function decideSpawn(r, id, approve, edited) {
           name: validName(x.name) || kidName(x.title, x.text),
           tools: normTools(x.tools),
           modelPick: normModel(x.modelPick),
+          effortPick: normEffort(x.effortPick),
           account: normAccountInput(x.account)
         }))
         .filter(x => x.text)
@@ -188,6 +192,7 @@ async function decideSpawn(r, id, approve, edited) {
     name: it.name || '',
     tools: normTools(it.tools),
     modelPick: normModel(it.modelPick),
+    effortPick: normEffort(it.effortPick),
     account: normAccountInput(it.account),
     sala: sala.id,
     at: now()
@@ -253,6 +258,7 @@ async function drainSpawnQueue() {
           parent: q.parent,
           tools: q.tools,
           modelPick: q.modelPick,
+          effortPick: q.effortPick,
           account: q.account,
           sala,
           color: par?.color,

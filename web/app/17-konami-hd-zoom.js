@@ -25,7 +25,7 @@ function officeParty(ms) {
   if (partying) return;
   partying = true;
   MAP.classList.add('party');
-  const bots = [...MAP.querySelectorAll('.robot')];
+  const bots = [...MAP.querySelectorAll('.robot, .coord-bot')]; // the Coordinator joins the dance
   bots.forEach(el => el.style.setProperty('--pd', `${(-Math.random() * 0.4).toFixed(2)}s`));
   const fx = document.createElement('div');
   fx.className = 'party-fx';
@@ -40,7 +40,7 @@ function officeParty(ms) {
     ).join('');
   MAP.appendChild(fx);
   const shout = () => {
-    const live = [...MAP.querySelectorAll('.robot')];
+    const live = [...MAP.querySelectorAll('.robot, .coord-bot')];
     if (!live.length) return;
     const el = live[(Math.random() * live.length) | 0];
     const b = document.createElement('div');

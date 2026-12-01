@@ -61,7 +61,8 @@ function morph(from, to) {
     for (const { name } of [...na.attributes])
       if (!nb.hasAttribute(name) && name !== 'open' && !(name === 'style' && na.nodeName === 'TEXTAREA')) na.removeAttribute(name); // <details> abierto por ti; el alto de una caja de texto que creció
     for (const { name, value } of [...nb.attributes]) if (na.getAttribute(name) !== value) na.setAttribute(name, value);
-    if (!MORPH_SKIP.has(na.id) && !['INPUT', 'TEXTAREA', 'SELECT'].includes(na.nodeName)) morph(na, nb);
+    // .ta-hl is the colored copy behind a message box: hlSync owns its content, the template always has it empty.
+    if (!MORPH_SKIP.has(na.id) && !['INPUT', 'TEXTAREA', 'SELECT'].includes(na.nodeName) && !na.classList.contains('ta-hl')) morph(na, nb);
   }
   while (cur) {
     const next = cur.nextSibling;

@@ -1,7 +1,5 @@
 /* ---------- dibujo ---------- */
 // lookOf y robotSVG viven en web/robot-art.js (se comparten con el edificio).
-$('#me').innerHTML =
-  `<svg viewBox="0 0 40 48" aria-hidden="true"><circle cx="20" cy="13" r="9" fill="#e7c9a5"/><path d="M11 12a9 9 0 0118 0c-3-3-12-3-18 0z" fill="#3b2c22"/><rect x="8" y="24" width="24" height="20" rx="8" fill="#f3b74f"/></svg>`;
 
 const deskEls = [];
 function ensureDesks(n) {
@@ -97,7 +95,7 @@ function layout(incoming) {
   setRect($('#rt-cal'), 47, 6.8, 14.6, 14); // calendario de rutinas en la pared (a su izquierda, el cuadro del estilo)
   setRect($('#inbox'), 38.5, 24, 6.5, 5.5);
   setRect($('#alarm'), 45.6, 25, 2.2, null);
-  setRect($('#me'), 49, 21.5, 4.5, 10);
+  setRect($('#coord-bot'), 49.3, 22.9, 3.9, 8.6); // the Coordinator sits in your chair (it replaced your figure), never walks
   setRect($('#trophies'), 54, 27); // repisa al pie de tu escritorio
   setRect($('#archivador'), 63.6, 23, 2.8, 8); // archivador: robots despedidos con su resumen
   setRect($('#qclock'), 62.8, 6.6, 3.9, 10); // reloj de la cuota semanal, colgado en la pared

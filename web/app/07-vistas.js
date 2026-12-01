@@ -103,19 +103,10 @@ function renderGrowth() {
   if (!MAP.classList.contains('repotting')) MAP.style.setProperty('--pot', pot(s.pot || 0));
   // Se renovó la cuota: cambio de materas (una vez por renovación y por navegador). Las plantas de la semana que se va
   // se marchitan, las materas se cambian y lo de siempre vuelve a brotar chiquito.
-  let seen = null;
-  try {
-    seen = localStorage.getItem('office.repotSeen');
-  } catch {
-    /* sin almacenamiento */
-  }
+  const seen = prefGet('repotSeen', null, true); // per office: each one renews its quota on its own date
   const fresh = s.repotAt && s.repotAt !== seen && Date.now() - Date.parse(s.repotAt) < 3 * 86400e3;
   if (fresh) {
-    try {
-      localStorage.setItem('office.repotSeen', s.repotAt);
-    } catch {
-      /* sin almacenamiento */
-    }
+    prefSet('repotSeen', s.repotAt, true);
     const was = growUi.lvl ?? 4; // al abrir la página no se sabe cómo estaban: se muestran crecidas y se marchitan
     clearTimeout(growUi.timer);
     setGrowLevel(Math.max(was, lvl));

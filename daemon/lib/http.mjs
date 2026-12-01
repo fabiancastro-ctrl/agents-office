@@ -19,11 +19,12 @@ import {
   WORKSPACE
 } from './base.mjs';
 import { broadcast, configView, emit, isCold, knownDoc, MAP_THEMES, TEXT_DOC, view } from './estado.mjs';
+import { accountOrActive, EFFORTS, modelsOf } from './modelos.mjs';
 import { claudeStatus, fame, fameWall, loadSessions, officeUsage } from './uso.mjs';
 import { OFFICE_NAME_MAX, officeName, saveConfig, saveWorkspace, setOfficeName, setupView, workspaceInfo } from './carpeta.mjs';
 import { log, restore, saveState } from './persistencia.mjs';
 import { doorView, drainSpawnQueue, equipoRobotApi, launchOrQueue, puertaApi, resumeResults, spawnQueue } from './equipo.mjs';
-import { archive, cleanTitle, emitInbox, favorites, fijadosApi, frecuentesApi, pins, SUMMARY_ASK } from './turno.mjs';
+import { archive, cleanTitle, emitInbox, favorites, fijadosApi, frecuentesApi, pins, SUMMARY_ASK_NOTES } from './turno.mjs';
 import { despedidosApi, exportConversation, officeSummary } from './exportar.mjs';
 import { removeRobot, revive } from './consola.mjs';
 import { blockedBy, snooze, startRelevo } from './relevo.mjs';
@@ -41,7 +42,10 @@ import { allowRule, ruleFor, settingsFile } from './permisos.mjs';
 import { cuentasApi, limitAction } from './continuidad.mjs';
 import { listView } from './dormidos.mjs';
 import { dormirApi } from './dormir.mjs';
+import { coordApi, coordView } from './coordinador.mjs';
 import { LIMIT_POLICIES } from './estado.mjs';
+import { buildOf, versionOf } from './version.mjs';
+import { setLive } from './modelo-vivo.mjs';
 
 /* ---------- http ---------- */
 
@@ -99,7 +103,10 @@ function appBundle() {
     .sort();
   return (
     '// Oficina de Agentes: dibuja el estado que empuja el daemon y manda tus acciones por la API.\n' +
-    `// Armado por el daemon a partir de web/app/ (${parts.join(', ')}). No se edita aquí.\n(() => {\n` +
+    `// Armado por el daemon a partir de web/app/ (${parts.join(', ')}). No se edita aquí.\n` +
+    // The version of the code in this very bundle (a global of the page, outside the wrapper): the snapshot of /api/events
+    // carries the daemon's current one (04-conexion.js).
+    `const PAGE_BUILD = '${buildOf('web')}';\n(() => {\n` +
     parts.map(f => fs.readFileSync(path.join(APP_DIR, f), 'utf8')).join('') +
     '})();\n'
   );
@@ -158,7 +165,17 @@ route('POST', 'say', async (r, req, res) => {
   await say(r, text, attachments);
   return send(res, 200, { ok: true });
 });
-route('POST', 'permission', async (r, req, res) => {
+// Change the model and/or effort of a running robot: { modelo?, esfuerzo? }. Typed into its console when it waits; queued
+// (202) while it works. The picks are updated at once, so a relay or relaunch keeps them.
+route('POST', 'modelo', async (r, req, res) => {
+  try {
+    const out = await setLive(r, await readBody(req));
+    return send(res, out.queued ? 202 : 200, { ok: true, ...out, modelPick: r.modelPick, effortPick: r.effortPick });
+  } catch (e) {
+    return send(res, 409, { error: e.message });
+  }
+});
+route('POST', 'permission',async (r, req, res) => {
   const { decision } = await readBody(req);
   await pressKey(r, decision === 'approve' ? 'approve' : 'reject');
   return send(res, 200, { ok: true });
@@ -208,7 +225,7 @@ route('POST', 'despedir-con-resumen', async (r, req, res) => {
   r.summaryPending = true;
   log(r, 'sys', 'Le pediste su resumen para despedirlo');
   emit(r);
-  await say(r, SUMMARY_ASK);
+  await say(r, SUMMARY_ASK_NOTES);
   return send(res, 200, { ok: true });
 });
 // Relevo por contexto: escribe su resumen, se da de baja y entra otro robot con su mismo nombre y solo ese resumen.
@@ -359,7 +376,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && url.pathname === '/api/events') {
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
       res.write(
-        `data: ${JSON.stringify({ type: 'snapshot', setup: setupView(), robots: [...robots.values()].map(r => view(r, true)), inbox, routines: routines.map(routineView), salas: salas.map(salaView), config: configView(), favorites, pins, archiveCount: archive.length, door: doorView(), fame, memoria: memoriaSummary(), dormidos: listView() })}\n\n`
+        `data: ${JSON.stringify({ type: 'snapshot', version: versionOf('web'), setup: setupView(), robots: [...robots.values()].map(r => view(r, true)), inbox, routines: routines.map(routineView), salas: salas.map(salaView), config: configView(), favorites, pins, archiveCount: archive.length, door: doorView(), fame, memoria: memoriaSummary(), dormidos: listView(), coord: coordView() })}\n\n`
       );
       clients.add(res);
       const ping = setInterval(() => res.write(': ping\n\n'), 20000);
@@ -417,6 +434,9 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, configView());
     }
     if (req.method === 'GET' && url.pathname === '/api/usage') return send(res, 200, { weeks: officeUsage() });
+    // Models the account offers (Opus/Sonnet/Haiku + the extra ones Claude Code cached for it) and the effort levels.
+    if (req.method === 'GET' && url.pathname === '/api/modelos')
+      return send(res, 200, { modelos: modelsOf(accountOrActive(url.searchParams.get('cuenta'))), esfuerzos: EFFORTS });
     if (req.method === 'GET' && url.pathname === '/api/fama') return send(res, 200, { weeks: fameWall(4) });
     if (req.method === 'GET' && url.pathname === '/api/claude-status')
       return send(res, 200, await claudeStatus(url.searchParams.get('refresh') === '1'));
@@ -442,6 +462,7 @@ const server = http.createServer(async (req, res) => {
     if (await cuadernoApi(req, res, url, parts)) return;
     if (await salasApi(req, res, url, parts)) return;
     if (await dormirApi(req, res, url, parts)) return;
+    if (await coordApi(req, res, url, parts)) return;
     if (await frecuentesApi(req, res, url, parts)) return;
     if (await despedidosApi(req, res, url, parts)) return;
     if (await fijadosApi(req, res, url, parts)) return;

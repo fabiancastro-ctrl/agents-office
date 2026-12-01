@@ -1,3 +1,46 @@
+/* ---------- versión nueva ---------- */
+// version-pure:start
+// Is the daemon's build another one than the code this page runs? Only when both are known (an old daemon sends none).
+const buildChanged = (mine, theirs) => !!mine && !!theirs && mine !== theirs;
+// What to do about it: reload now, or only offer it (the user is typing, a dialog is open, or we already reloaded once for
+// this very build, which would otherwise loop if something cached the old bundle).
+const reloadAction = ({ typing, modalOpen, alreadyReloaded }) => (typing || modalOpen || alreadyReloaded ? 'banner' : 'reload');
+// version-pure:end
+function userIsBusy() {
+  const typing = [...document.querySelectorAll('textarea, input[type=text], input[type=search], input:not([type])')].some(
+    el => !el.hidden && String(el.value || '').trim() !== ''
+  );
+  const modalOpen = !!document.querySelector('dialog[open]'); // the robot window, the document viewer, the big editor, the sleep forms
+  return { typing, modalOpen };
+}
+function onNewBuild(build) {
+  let done = false;
+  try {
+    done = sessionStorage.getItem('office.reloadedFor') === build;
+  } catch {
+    /* sin sessionStorage */
+  }
+  const act = reloadAction({ ...userIsBusy(), alreadyReloaded: done });
+  if (act === 'reload') {
+    try {
+      sessionStorage.setItem('office.reloadedFor', build);
+    } catch {
+      /* sin sessionStorage */
+    }
+    location.reload();
+    return;
+  }
+  if ($('#newver')) return;
+  const b = document.createElement('div');
+  b.id = 'newver';
+  b.className = 'newver';
+  b.innerHTML = 'Hay una versión nueva · <button type="button" class="btn sm">Recargar</button>';
+  b.querySelector('button').onclick = () => location.reload();
+  b.setAttribute('popover', 'manual');
+  document.body.appendChild(b);
+  showFloat(b); // it shows up exactly when a dialog is open: it must be clickable over it
+}
+
 /* ---------- conexión ---------- */
 function connect() {
   const es = new EventSource('/api/events');
@@ -14,6 +57,8 @@ function connect() {
   es.onmessage = ev => {
     const m = JSON.parse(ev.data);
     if (m.type === 'snapshot') {
+      // The daemon restarted with other web/ files: this page is stale (the snapshot still repaints, so nothing is lost).
+      if (buildChanged(PAGE_BUILD, m.version?.build)) onNewBuild(m.version.build);
       for (const a of st.robots.values()) {
         vacate(a.data.place, a);
         a.el.remove();
@@ -26,6 +71,7 @@ function connect() {
       st.routines = m.routines || [];
       st.salas = m.salas || [];
       st.dormidos = m.dormidos || [];
+      coordSet(m.coord || null); // 38-coordinador.js
       st.favorites = m.favorites || [];
       st.pins = m.pins || [];
       st.memoria = m.memoria || { notas: 0, propuestas: 0, porRevisar: 0 };
@@ -76,6 +122,11 @@ function connect() {
       renderSalaChips();
       if (st.selected === '@war' || st.selected?.startsWith('@sala:')) schedulePanel();
     } else if (m.type === 'dormidos') onDormidos(m.dormidos);
+    else if (m.type === 'coord') coordSet(m.coord);
+    else if (m.type === 'coord-live') {
+      if (st.coord) st.coord.live = m.text;
+      coordLive(m.text);
+    }
     else if (m.type === 'routines') {
       st.routines = m.routines;
       renderRoutineChips();
@@ -159,7 +210,7 @@ function toast(msg, ic) {
   const t = $('#toast');
   if (ic) t.innerHTML = `${icon(ic)} ${esc(msg)}`;
   else t.textContent = msg;
-  t.hidden = false;
+  showFloat(t);
   clearTimeout(toast.t);
-  toast.t = setTimeout(() => (t.hidden = true), 4500);
+  toast.t = setTimeout(() => hideFloat(t), 4500);
 }

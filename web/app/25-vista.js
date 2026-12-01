@@ -2,48 +2,20 @@
 // «☰ Más» holds what is used now and then (routines, end of day, notebook, health); «Para enviar» and «Uso Claude» sit in
 // the header (index.html, .top-c). «⚙ Ajustes» is the
 // settings panel (how the office looks, map options, alerts). Every button keeps its id and its logic; the V key opens
-// Ajustes directly.
+// Ajustes directly. Both are popovers (see 01-base.js): the browser does light dismiss, Escape and focus return.
 const moreBtn = $('#btn-more'),
   moreMenu = $('#more-menu'),
-  vistaBtn = $('#btn-vista'),
   vistaMenu = $('#vista-menu');
-function toggleMore(open = moreMenu.hidden) {
-  if (open) toggleVista(false);
-  moreMenu.hidden = !open;
-  moreBtn.setAttribute('aria-expanded', String(open));
-  moreBtn.classList.toggle('on', open);
-  if (open) moreMenu.querySelector('button')?.focus();
+function toggleVista(open = !popOpen(vistaMenu)) {
+  if (!open) return vistaMenu.hidePopover();
+  if (!popOpen(vistaMenu)) vistaMenu.showPopover(); // opening it closes «Más» (not nested in it)
+  (vistaMenu.querySelector('select, button') || moreBtn).focus();
 }
-function toggleVista(open = vistaMenu.hidden) {
-  if (open && moreMenu && !moreMenu.hidden) toggleMore(false);
-  vistaMenu.hidden = !open;
-  vistaBtn.setAttribute('aria-expanded', String(open));
-  moreBtn.classList.toggle('on', open || !moreMenu.hidden);
-  if (open) (vistaMenu.querySelector('select, button') || moreBtn).focus();
-}
-moreBtn.addEventListener('click', e => {
-  e.stopPropagation();
-  toggleMore();
+$('#btn-vista').addEventListener('click', () => toggleVista(true));
+moreMenu.addEventListener('toggle', e => {
+  if (e.newState === 'open') moreMenu.querySelector('button')?.focus();
 });
-vistaBtn.addEventListener('click', e => {
-  e.stopPropagation();
-  toggleVista(true);
+// Closing Ajustes with the keyboard must not drop the focus on the page: it goes back to the «Más» button.
+vistaMenu.addEventListener('toggle', e => {
+  if (e.newState === 'closed' && (vistaMenu.contains(document.activeElement) || document.activeElement === document.body)) moreBtn.focus();
 });
-// Picking an item closes the menu (the item's own handler already ran).
-moreMenu.addEventListener('click', e => {
-  if (e.target.closest('button')) toggleMore(false);
-});
-document.addEventListener('click', e => {
-  if (!e.target.closest('.more-wrap')) {
-    if (!moreMenu.hidden) toggleMore(false);
-    if (!vistaMenu.hidden) toggleVista(false);
-  }
-});
-for (const menu of [moreMenu, vistaMenu])
-  menu.addEventListener('keydown', e => {
-    if (e.key !== 'Escape') return;
-    e.stopPropagation();
-    toggleMore(false);
-    toggleVista(false);
-    moreBtn.focus();
-  });

@@ -11,7 +11,9 @@ const REVIEW_MONTHS = 3; // default `revisar:` = creada + 3 months (decision of 
 const MAX_BODY = 2000; // one fact per note: short on purpose
 const MAX_RESULTS = 5; // one full note plus four titles is what the CLI prints (decision of 2026-11-26)
 
-const FIELDS = ['titulo', 'tema', 'alcance', 'autor', 'creada', 'revisar', 'avisar'];
+const FIELDS = ['titulo', 'tema', 'alcance', 'autor', 'creada', 'revisar', 'avisar', 'origen'];
+// Where a proposal came from when it was not a robot's own initiative (shown in the Propuestas tab).
+const ORIGIN_DISMISSAL = 'al despedirse';
 
 // Lowercase, no accents: the base of every comparison (search, duplicates).
 const norm = s =>
@@ -113,11 +115,11 @@ function normalizeNote(text, { autor, today = localDay() } = {}) {
 }
 
 // The note a robot proposes from separate fields (what `office memoria proponer` sends).
-function buildNote({ titulo, tema, alcance, autor, hecho, porque, cuando, avisar }, today = localDay()) {
+function buildNote({ titulo, tema, alcance, autor, hecho, porque, cuando, avisar, origen }, today = localDay()) {
   const lines = [String(hecho ?? '').trim()];
   if (porque) lines.push(`**Por qué:** ${String(porque).trim()}`);
   if (cuando) lines.push(`**Cuándo aplica:** ${String(cuando).trim()}`);
-  return normalizeNote(serializeNote({ titulo, tema, alcance: alcance || 'oficina', autor, creada: today, avisar }, lines.join('\n')), {
+  return normalizeNote(serializeNote({ titulo, tema, alcance: alcance || 'oficina', autor, creada: today, avisar, origen }, lines.join('\n')), {
     today
   });
 }
@@ -224,6 +226,7 @@ function readEntries(folder, today) {
       revisar,
       vencida: !!revisar && revisar < today,
       avisar: parseAvisar(meta.avisar),
+      origen: meta.origen || '',
       enlaza: links(body),
       cuerpo: body
     });
@@ -360,12 +363,16 @@ function queryUnits(q, groups = []) {
 // Word search over title, tema and body (no case, no accents). A query word also matches its synonyms and words that share
 // its first 5 characters. With several words, at least half must appear; title and tema weigh double. Best first, at most
 // `limit` (5).
-function search(notes, q, limit = MAX_RESULTS, groups = []) {
+// Notes scoped to a room (`alcance: sala:<id>`) are private to it: a search only sees them when `sala` is that room, and then
+// they come first. Without `sala` no room note is returned.
+const salaOf = n => (String(n.alcance || '').startsWith('sala:') ? n.alcance.slice(5) : '');
+function search(notes, q, limit = MAX_RESULTS, groups = [], sala = '') {
   const units = queryUnits(q, groups);
   if (!units.length) return [];
   const need = Math.ceil(units.length / 2);
   const scored = [];
   for (const n of notes) {
+    if (salaOf(n) && salaOf(n) !== sala) continue;
     const head = tokenSet(`${n.titulo} ${n.tema}`),
       body = tokenSet(n.cuerpo);
     let score = 0,
@@ -379,7 +386,7 @@ function search(notes, q, limit = MAX_RESULTS, groups = []) {
     if (hits >= need) scored.push({ n, score });
   }
   return scored
-    .sort((x, y) => y.score - x.score || x.n.titulo.localeCompare(y.n.titulo))
+    .sort((x, y) => !!salaOf(y.n) - !!salaOf(x.n) || y.score - x.score || x.n.titulo.localeCompare(y.n.titulo))
     .slice(0, limit)
     .map(s => s.n);
 }
@@ -673,6 +680,8 @@ export {
   norm,
   normalizeNote,
   notePath,
+  ORIGIN_DISMISSAL,
+  salaOf,
   parseNote,
   propose,
   readReads,

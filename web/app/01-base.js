@@ -1,3 +1,21 @@
+// Under the building the page lives at /o/<office>/ (a reverse proxy in the lobby strips that prefix) and at its own port it
+// lives at /. Approach: the page learns the prefix from its own location (no header, no templating in the daemon, so the
+// same bytes work in both places), the static tags in index.html are relative (`style.css`, `app.js`), and everything in
+// this bundle that talks to the daemon goes through the shadowed `fetch` / `EventSource` below, which prefix any absolute
+// path ("/api/..."). A new `fetch('/api/x')` or `api('GET', '/api/x')` therefore works in both places without thinking
+// about it; only plain markup (<a href="/api/…">, window.open) must call `rebase()` by hand, and a unit test watches that.
+// rebase-pure:start
+const OFFICE_PREFIX = (location.pathname.match(/^\/o\/[a-z0-9][a-z0-9-]*(?=\/)/) || [''])[0]; // '' standalone, '/o/nr' in the building
+const IN_BUILDING = !!OFFICE_PREFIX;
+const OFFICE_KEY = IN_BUILDING ? OFFICE_PREFIX.slice(3) : ''; // registry name of this office, '' standalone
+const rebase = u => (typeof u === 'string' && u[0] === '/' && u[1] !== '/' ? OFFICE_PREFIX + u : u);
+// rebase-pure:end
+const fetch = (u, o) => window.fetch(typeof u === 'string' ? rebase(u) : u, o);
+const EventSource = class extends window.EventSource {
+  constructor(u, o) {
+    super(rebase(u), o);
+  }
+};
 const $ = (s, r = document) => r.querySelector(s);
 const MAP = $('#map'),
   PANEL = $('#panel');
@@ -307,7 +325,207 @@ function accountField(id, label, { value = '', attrs = '', weekly = false } = {}
   return `<div class="field"><label for="${id}">${label}</label><select id="${id}" ${attrs}><option value=""${sel('')}>Por defecto (cuenta activa: ${esc(accountLabel(st.config.activeAccount || 'principal'))})</option><option value="principal"${sel('principal')}>Principal (siempre ~/.claude)${main ? pct(main) : ''}</option>${others}<option value="auto"${sel('auto')}>Automática (la de más cuota libre)</option></select></div>`;
 }
 
+// Modelos y esfuerzo que ofrece la cuenta (GET /api/modelos). Se pintan al instante con lo último conocido y, en segundo
+// plano, se rellenan con la lista de la cuenta (la activa, o la que el formulario tenga elegida).
+const EFFORT_LABELS = { low: 'Bajo (low)', medium: 'Medio (medium)', high: 'Alto (high)', xhigh: 'Muy alto (xhigh)', max: 'Máximo (max)' };
+const modelosCache = {
+  at: {},
+  by: {
+    '': {
+      modelos: [
+        { value: 'opus', label: 'Opus' },
+        { value: 'sonnet', label: 'Sonnet' },
+        { value: 'haiku', label: 'Haiku' }
+      ],
+      esfuerzos: Object.keys(EFFORT_LABELS)
+    }
+  }
+};
+const modelosOf = account => modelosCache.by[account] || modelosCache.by[''];
+// Fable is for special cases: always marked, and the server already puts it last.
+const modelLabel = m => (m.special ? `${m.label || m.value} · caso especial, mucho más caro` : m.label || m.value);
+const modelOptionsHtml = (list, selected, defLabel) =>
+  [`<option value="">${esc(defLabel)}</option>`, ...list.modelos.map(m => `<option value="${esc(m.value)}" title="${esc(m.description || '')}"${m.value === selected ? ' selected' : ''}>${esc(modelLabel(m))}</option>`)].join('');
+const effortOptionsHtml = (list, selected, defLabel) =>
+  [`<option value="">${esc(defLabel)}</option>`, ...list.esfuerzos.map(e => `<option value="${esc(e)}"${e === selected ? ' selected' : ''}>${esc(EFFORT_LABELS[e] || e)}</option>`)].join('');
+// «Por defecto» and «Automática» follow the active account; «principal» is the principal one; any other id is that account.
+const modelosKey = acc => (acc && acc !== 'auto' ? acc : '');
+// (data-choice, never data-pick: a click on any [data-pick] selects the robot it names and leaves the panel.)
+// Rebuilds every select[data-choice] under `root` from the account's list, keeping each current value (a saved value that the
+// list no longer has stays as an option until the user changes it).
+async function refreshPickers(account = '', root = document) {
+  const key = modelosKey(account);
+  if (!modelosCache.at[key] || Date.now() - modelosCache.at[key] > 10000) {
+    try {
+      const j = await fetch(`api/modelos${key ? `?cuenta=${encodeURIComponent(key)}` : ''}`).then(r => (r.ok ? r.json() : null));
+      if (j?.modelos) {
+        modelosCache.by[key] = j;
+        modelosCache.at[key] = Date.now();
+      }
+    } catch {
+      /* keep the last known list */
+    }
+  }
+  const list = modelosOf(key);
+  for (const sel of root.querySelectorAll('select[data-choice]')) {
+    const cur = sel.value;
+    const known = sel.dataset.choice === 'model' ? list.modelos.some(m => m.value === cur) : list.esfuerzos.includes(cur);
+    const keep = cur && !known ? (sel.dataset.choice === 'model' ? { ...list, modelos: [...list.modelos, { value: cur, label: cur }] } : { ...list, esfuerzos: [...list.esfuerzos, cur] }) : list;
+    sel.innerHTML = sel.dataset.choice === 'model' ? modelOptionsHtml(keep, cur, sel.dataset.def) : effortOptionsHtml(keep, cur, sel.dataset.def);
+    sel.value = cur;
+  }
+}
+// The two selects of a form: model (id) and effort (effortId). Empty = what Claude Code is set to.
+function modelFields(id, effortId, { label = 'Modelo', effortLabel = 'Esfuerzo', value = '', effort = '' } = {}) {
+  const list = modelosOf('');
+  setTimeout(() => refreshPickers(), 0);
+  const def = 'Por defecto (el de Claude)';
+  return `<div class="field"><label for="${id}">${label}</label><select id="${id}" data-choice="model" data-def="${def}">${modelOptionsHtml(list, value, def)}</select></div>
+        <div class="field"><label for="${effortId}">${effortLabel}</label><select id="${effortId}" data-choice="effort" data-def="${def}">${effortOptionsHtml(list, effort, def)}</select></div>`;
+}
+
+// «Origen» line of a robot's panel: AI, account, and the model and effort it was born with (d.born; robots from before it was
+// stored show what is known). If the model seen now differs from the one it was born with, both are shown.
+const AI_NAMES = { claude: 'Claude', gemini: 'Gemini' };
+const FAMILIES = ['fable', 'opus', 'sonnet', 'haiku'];
+function robotOrigin(d) {
+  const b = d.born || null;
+  const pick = b ? b.model : d.modelPick || '';
+  const bornSeen = b?.seen || '';
+  const now = modelInfo(d.model);
+  const nameOf = id => modelInfo(id).name || id;
+  let model;
+  if (pick) {
+    const m = modelosOf('').modelos.find(x => x.value === pick);
+    const label = m ? m.label || m.value : pick[0].toUpperCase() + pick.slice(1);
+    const fam = FAMILIES.find(f => pick.toLowerCase().includes(f));
+    model = now.name && fam && now.fam !== fam ? `nació en ${label} · ahora ${now.name}` : label;
+  } else {
+    const born = bornSeen || d.model;
+    model = `por defecto de Claude${born ? ` (${nameOf(born)})` : ''}`;
+    if (bornSeen && now.name && modelInfo(bornSeen).name !== now.name) model = `nació en ${model} · ahora ${now.name}`;
+  }
+  const effort = b ? b.effort : d.effortPick || '';
+  const effLabel = e => (e ? EFFORT_LABELS[e] || e : 'por defecto');
+  // Changed while running (modelo-vivo.mjs): effortPick follows the change, born keeps what it was launched with.
+  const effortNow = b && d.effortPick && d.effortPick !== b.effort ? d.effortPick : '';
+  const effortText = effortNow ? `nació en ${effLabel(effort)} · ahora ${effLabel(effortNow)}` : effLabel(effort);
+  const acct = robotAccount(b ? b.account : d.startAccount ?? d.account);
+  return `IA: ${AI_NAMES[b?.ai] || 'Claude'} · cuenta: ${acct} · modelo: ${model} · esfuerzo: ${effortText}`;
+}
+
 // Fluidez: la vida decorativa (descanso, gata, café, ojos que siguen el puntero, gestos CSS) descansa cuando nadie la ve
 // (pestaña oculta o mapa fuera de pantalla: calm.paused) o con el modo ligero (calm.light). Se calcula en 23-legibilidad.js.
 const calm = { paused: false, light: false, mode: 'auto', heavy: false };
 const quiet = () => document.hidden || calm.paused || calm.light;
+
+// ---------- Popover menus (⋯ Más / Ajustes, office tabs, the «⋯» menus of the robot window and the lists) ----------
+// They are <… popover="auto">: the browser gives light dismiss, Escape, focus return and the top layer. Placement is CSS anchor
+// positioning (style.css, under @supports); without it (Safari < 26) placePopover() below puts the menu with fixed coordinates.
+// Without the Popover API at all (Safari < 17) a small stand-in toggles .popover-open and the CSS falls back to the old
+// absolute layout inside each wrapper.
+const HAS_POPOVER = typeof HTMLElement.prototype.showPopover === 'function';
+const HAS_ANCHOR = HAS_POPOVER && CSS.supports('position-area: bottom') && CSS.supports('anchor-scope: all');
+const popOpen = el => (HAS_POPOVER ? el.matches(':popover-open') : el.classList.contains('popover-open'));
+const menuOpen = () => !!document.querySelector(`[popover=auto]${HAS_POPOVER ? ':popover-open' : '.popover-open'}`);
+if (!HAS_POPOVER) {
+  const setOpen = (el, open) => {
+    if (el.classList.contains('popover-open') === open) return;
+    el.classList.toggle('popover-open', open);
+    el.dispatchEvent(Object.assign(new Event('toggle'), { newState: open ? 'open' : 'closed' }));
+  };
+  const closeOthers = keep => {
+    for (const o of document.querySelectorAll('[popover=auto].popover-open')) if (!keep?.(o)) setOpen(o, false);
+  };
+  Object.assign(HTMLElement.prototype, {
+    showPopover() {
+      closeOthers(o => o === this || o.contains(this));
+      setOpen(this, true);
+    },
+    hidePopover() {
+      setOpen(this, false);
+    },
+    togglePopover() {
+      popOpen(this) ? this.hidePopover() : this.showPopover();
+    }
+  });
+  document.addEventListener('click', e => {
+    const inv = e.target.closest?.('[popovertarget]');
+    const target = inv && document.getElementById(inv.getAttribute('popovertarget'));
+    closeOthers(o => o === target || o.contains(e.target));
+    target?.togglePopover();
+  });
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Escape' || !menuOpen()) return;
+    e.stopImmediatePropagation();
+    closeOthers();
+  });
+}
+// Popover without anchor positioning: below its anchor (flipped above when it does not fit), right edges aligned unless
+// data-align="start". The anchor is data-anchor="<selector>" or the button whose popovertarget is the menu.
+function placePopover(pop) {
+  const a = pop.dataset.anchor ? $(pop.dataset.anchor) : $(`[popovertarget="${CSS.escape(pop.id)}"]`);
+  if (!a) return;
+  const r = a.getBoundingClientRect(),
+    pr = pop.getBoundingClientRect(),
+    w = pr.width,
+    h = pr.height;
+  const z = pr.width / pop.offsetWidth || 1; // CSS zoom of the ancestors (the «A» size setting) scales fixed coordinates too
+  const left = pop.dataset.align === 'start' ? r.left : r.right - w;
+  const top = r.bottom + 6 + h > innerHeight && r.top - 6 - h > 0 ? r.top - 6 - h : r.bottom + 6;
+  pop.style.left = `${Math.max(8, Math.min(left, innerWidth - w - 8)) / z}px`;
+  pop.style.top = `${top / z}px`;
+}
+// toggle does not bubble: one capturing listener serves every menu, including the ones the panel redraws.
+document.addEventListener(
+  'toggle',
+  e => {
+    const pop = e.target;
+    if (!pop.matches?.('[popover=auto]')) return;
+    const open = e.newState === 'open';
+    for (const b of document.querySelectorAll(`[aria-controls="${CSS.escape(pop.id)}"]`)) b.setAttribute('aria-expanded', String(open));
+    if (open && HAS_POPOVER && !HAS_ANCHOR) placePopover(pop);
+  },
+  true
+);
+// Picking an item closes its menu once the item's own handler has run (the handlers are delegated and run later in the
+// same click, so the close waits for the end of the event).
+document.addEventListener('click', e => {
+  const pop = e.target.closest?.('[popover=auto]');
+  if (pop && e.target.closest('.mi'))
+    setTimeout(() => {
+      if (popOpen(pop)) pop.hidePopover();
+    });
+});
+
+// ---------- Dialogs and floating notices ----------
+// The overlays are <dialog>s opened with showModal(): inert background, focus trap, Escape and top layer from the browser.
+// Notices that must stay visible and clickable over them (toast, «while you were away», shortcuts, new version) are manual
+// popovers; a modal dialog makes everything outside itself inert, so showFloat() moves a notice into the topmost open
+// dialog (and back to <body> when it closes). Without the Popover API they stay plain fixed boxes (z-index in style.css).
+function showFloat(box) {
+  const host = [...document.querySelectorAll('dialog[open]')].at(-1) || document.body;
+  if (box.parentNode !== host) host.append(box);
+  box.hidden = false;
+  if (!HAS_POPOVER) return;
+  if (box.matches(':popover-open')) box.hidePopover(); // shown again so it ends up above a dialog opened after it
+  box.showPopover();
+}
+function hideFloat(box) {
+  box.hidden = true;
+  if (HAS_POPOVER && box.matches(':popover-open')) box.hidePopover();
+}
+const shownFloats = () => document.querySelectorAll('[popover=manual]:not([hidden])');
+function openDialog(dlg) {
+  if (dlg.open) return;
+  dlg.showModal();
+  for (const b of shownFloats()) showFloat(b);
+}
+// A dialog that closes (or is removed right after) must not take the notices inside it along.
+document.addEventListener(
+  'close',
+  e => {
+    if (e.target.matches?.('dialog')) for (const b of shownFloats()) if (e.target.contains(b)) showFloat(b);
+  },
+  true
+);

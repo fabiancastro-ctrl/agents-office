@@ -11,7 +11,7 @@ const cuadNorm = s =>
     .toLowerCase();
 // The raw note (what the edit box shows and the API stores) rebuilt from its fields.
 const cuadText = n =>
-  `---\ntitulo: ${n.titulo}\ntema: ${n.tema}\nalcance: ${n.alcance}\nautor: ${n.autor}\ncreada: ${n.creada}\nrevisar: ${n.revisar}${n.avisar?.length ? `\navisar: ${n.avisar.join(', ')}` : ''}\n---\n${n.cuerpo}\n`;
+  `---\ntitulo: ${n.titulo}\ntema: ${n.tema}\nalcance: ${n.alcance}\nautor: ${n.autor}\ncreada: ${n.creada}\nrevisar: ${n.revisar}${n.avisar?.length ? `\navisar: ${n.avisar.join(', ')}` : ''}${n.origen ? `\norigen: ${n.origen}` : ''}\n---\n${n.cuerpo}\n`;
 
 function renderCuadBadge() {
   const n = (st.memoria?.propuestas || 0) + (st.memoria?.porRevisar || 0); // proposals to decide + notes past their review day
@@ -26,8 +26,32 @@ function onMemoria(m) {
   renderCuadBadge();
   if (m.propuestas > before)
     toast(`Hay ${m.propuestas} nota${m.propuestas === 1 ? '' : 's'} propuesta${m.propuestas === 1 ? '' : 's'} en el cuaderno`, 'notebook');
-  if (st.selected === '@cuaderno') loadCuaderno();
+  if (st.selected === '@cuaderno' || st.selected?.startsWith('@sala:')) loadCuaderno();
 }
+// «📓 Notas de la sala (N)» in the room view: titles of the notes scoped to it (alcance: sala:<id>); a click opens the note in the Cuaderno.
+// The notes load once (cuad.notas) the first time a room is shown; they stay in the Cuaderno after the room closes.
+function salaNotasHtml(s) {
+  if (cuad.notas === null && !cuad.salaTried) {
+    cuad.salaTried = true;
+    loadCuaderno();
+  }
+  const mine = (cuad.notas || []).filter(n => n.alcance === `sala:${s.id}`);
+  if (!mine.length) return '';
+  return `<h4>${icon('notebook')} Notas de la sala (${mine.length})</h4><div class="list" id="sala-notas">${mine
+    .map(
+      n =>
+        `<div class="item" data-sala-nota="${esc(n.id)}" role="button" tabindex="0" title="Abrir en el Cuaderno"><div class="meta-i"><b>${esc(n.titulo)}</b>${n.vencida ? ' <span class="note">por revisar</span>' : ''}</div></div>`
+    )
+    .join('')}</div>`;
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest?.('[data-sala-nota]');
+  if (!b) return;
+  const n = cuad.notas?.find(x => x.id === b.dataset.salaNota);
+  if (!n) return;
+  Object.assign(cuad, { tab: 'notas', filtro: '', q: n.titulo, edit: null });
+  select('@cuaderno');
+});
 async function loadCuaderno() {
   try {
     const [n, p, y] = await Promise.all([
@@ -41,7 +65,7 @@ async function loadCuaderno() {
   } catch {
     /* toast ya mostrado */
   }
-  if (st.selected === '@cuaderno') renderPanel();
+  if (st.selected === '@cuaderno' || st.selected?.startsWith('@sala:')) renderPanel();
 }
 
 // `[[id]]` in an already rendered body becomes a button to the note (the title when the note exists; plain text if not).
@@ -51,7 +75,7 @@ const cuadLinks = html =>
     return t ? `<a href="#" class="cu-link" data-cu="goto" data-id="${esc(id)}">${esc(t.titulo)}</a>` : m;
   });
 const cuadMeta = n =>
-  `<div class="pathx">${n.tema ? `${esc(n.tema)} · ` : ''}${esc(n.alcance)}${n.autor ? ` · ${esc(n.autor)}` : ''}${n.revisar ? ` · revisar ${esc(n.revisar)}` : ''}${n.lecturas === undefined ? '' : n.lecturas ? ` · leída ${n.lecturas} ${n.lecturas === 1 ? 'vez' : 'veces'}${n.ultimaLectura ? `, la última el ${esc(n.ultimaLectura)}` : ''}` : ' · nunca leída'}</div>${
+  `<div class="pathx">${n.tema ? `${esc(n.tema)} · ` : ''}${esc(n.alcance)}${n.autor ? ` · ${esc(n.autor)}` : ''}${n.origen ? ` · ${esc(n.origen)}` : ''}${n.revisar ? ` · revisar ${esc(n.revisar)}` : ''}${n.lecturas === undefined ? '' : n.lecturas ? ` · leída ${n.lecturas} ${n.lecturas === 1 ? 'vez' : 'veces'}${n.ultimaLectura ? `, la última el ${esc(n.ultimaLectura)}` : ''}` : ' · nunca leída'}</div>${
     n.avisar?.length
       ? `<div class="pathx">Avisa al robot si su comando o skill tiene: ${n.avisar.map(a => `<code>${esc(a)}</code>`).join(', ')}</div>`
       : ''
@@ -76,9 +100,9 @@ function cuadRow(n, kind) {
       <div class="row inbox-acts"><button type="button" class="btn sm primary" data-cu="save" data-kind="${kind}" data-id="${id}">${kind === 'propuesta' ? 'Aprobar con estos cambios' : 'Guardar'}</button><button type="button" class="btn sm" data-cu="cancel">Cancelar</button></div></div>`;
   const body = `<div class="cu-body md-chat">${cuadLinks(mdHtml(n.cuerpo))}</div>`;
   const more = (...items) =>
-    `<details class="pm"><summary class="btn sm ghost" title="Más acciones" aria-label="Más acciones de ${esc(n.titulo)}">⋯</summary><div class="pm-list" role="menu">${items
+    `<div class="pm"><button type="button" class="btn sm ghost pm-btn" popovertarget="pm-cu-${kind}-${id}" title="Más acciones" aria-label="Más acciones de ${esc(n.titulo)}">⋯</button><div class="pm-list" id="pm-cu-${kind}-${id}" popover="auto" role="menu">${items
       .map(([a, l]) => `<button type="button" class="mi" role="menuitem" data-cu="${a}" data-kind="${kind}" data-id="${id}">${l}</button>`)
-      .join('')}</div></details>`;
+      .join('')}</div></div>`;
   const head = `<b>${esc(n.titulo)}</b>${cuadDue(n)}`;
   if (kind === 'propuesta')
     return `<div class="inbox-item new"><div class="meta-i">${head}${cuadMeta(n)}${body}</div><div class="row inbox-acts"><button type="button" class="btn sm primary" data-cu="approve" data-kind="propuesta" data-id="${id}">Aprobar</button>${more(['edit', 'Editar y aprobar'], ['discard', 'Descartar'])}</div></div>`;

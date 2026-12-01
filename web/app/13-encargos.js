@@ -25,6 +25,7 @@ async function decideSpawn(d, allow) {
           text: f.querySelector(`[data-sp-x="${i}"]`).value,
           tools: it.tools || [],
           modelPick: it.modelPick || '',
+          effortPick: it.effortPick || '',
           account: f.querySelector(`[data-sp-a="${i}"]`)?.value ?? (it.account || ''), // no select when there is one account
           on: f.querySelector(`[data-sp-on="${i}"]`).checked
         }))
@@ -80,11 +81,12 @@ function headActions(d) {
   );
   return out.join('');
 }
-// «⋯» menu of the robot window: everything that is not a main action. A <details>, so it keeps working with morph().
+// «⋯» menu of the robot window: everything that is not a main action. A popover: its open state lives in the element, which
+// morph() reuses (same id), so it stays open while the panel redraws.
 function robotMenu(d) {
   const item = (attrs, label, title = '') =>
     `<button type="button" class="mi" role="menuitem" ${attrs}${title ? ` title="${esc(title)}"` : ''}>${label}</button>`;
-  return `<details class="pm" id="pm-menu"><summary class="btn sm" title="Más acciones de este robot" aria-label="Más acciones">⋯</summary><div class="pm-list" role="menu">
+  return `<div class="pm"><button type="button" class="btn sm pm-btn" popovertarget="pm-menu" title="Más acciones de este robot" aria-label="Más acciones">⋯</button><div class="pm-list" id="pm-menu" popover="auto" role="menu">
     ${item(`data-copy-link="robot:${esc(d.name)}"`, `${icon('link')} Copiar enlace`, 'Copia un enlace que abre la oficina directo en este robot (solo funciona en este computador)')}
     ${item('data-act="export"', `${icon('down')} Exportar conversación`, 'Guarda toda su conversación (tus mensajes y los suyos, sin herramientas) en docs/conversaciones-robots/ de tu carpeta de trabajo.')}
     ${item('data-act="follow"', `${icon('pin')} Seguir en el mapa`, 'Cierra esta ventana y la cámara del mapa sigue a este robot (tecla F, o Mayús + clic en el robot)')}
@@ -93,13 +95,25 @@ function robotMenu(d) {
     ${d.files ? item('data-open-changes', `${icon('receipt')} Cambios`, 'Abre el bloque de cambios: los archivos que tocó y cómo están en git') : ''}
     ${salaPicker(d) ? `<label class="pm-sel"><span>Sala</span>${salaPicker(d)}</label>` : ''}
     ${sidePicker(d) ? `<label class="pm-sel"><span>Al lado</span>${sidePicker(d)}</label>` : ''}
-  </div></details>`;
+    ${robotInfo(d)}
+  </div></div>`;
+}
+// Extra info at the bottom of the «⋯» menu (it used to be a long line under the console): tokens, spend, permissions,
+// model, account and the tmux/session line. Read-only.
+function robotInfo(d) {
+  const u = d.usage || {};
+  const row = (k, v) => (v ? `<div><dt>${k}</dt><dd>${esc(String(v))}</dd></div>` : '');
+  return `<div class="pm-info"><b>Información</b><dl>
+    ${row('Tokens', `salida ${u.out ?? 0} · entrada ${u.in ?? 0} · caché leída ${u.cacheRead ?? 0} · caché escrita ${u.cacheWrite ?? 0}`)}
+    ${row('Gasto', spendText(d))}
+    ${row('Permisos', d.permissionMode)}
+    ${row('Modelo', d.modelPick)}
+    ${hasAccounts() ? row('Cuenta', accountStory(d)) : ''}
+    ${row('Consola', `tmux attach -t ${st.config.session || 'office'}:${d.name}`)}
+    ${row('Sesión', d.sessionId)}
+  </dl></div>`;
 }
 
-// «⋯» menus (robot window and inbox rows) are <details class="pm">: only one stays open at a time.
-const closePm = except => {
-  for (const m of PANEL.querySelectorAll('.pm[open]')) if (m !== except) m.removeAttribute('open');
-};
 // Right column of the robot window, in tabs: Consola · Documentos · Cambios · Equipo (kids and subagents). Only the tabs
 // with something show up, each with its count; the chosen one is remembered while the page lives and falls back to
 // Consola when this robot has nothing there. Every pane stays in the DOM (hidden), so #pane keeps refreshing.
@@ -154,33 +168,58 @@ function setRpTab(k) {
 onClick('[data-rp-tab]', b => setRpTab(b.dataset.rpTab));
 // «Cambios» in the «⋯» menu: its tab.
 onClick('[data-open-changes]', () => setRpTab('cambios'));
-// Picking an item closes the menu (the item's own handler runs first); so do a click outside it and Escape.
-PANEL.addEventListener('click', e => {
-  if (e.target.closest('.pm-list .mi')) closePm();
-  else closePm(e.target.closest('.pm'));
-});
-PANEL.addEventListener(
-  'keydown',
-  e => {
-    const open = PANEL.querySelector('.pm[open]');
-    if (e.key !== 'Escape' || !open) return;
-    e.stopPropagation();
-    e.preventDefault();
-    closePm();
-    open.querySelector('summary')?.focus();
-  },
-  true
-);
-
 // One alert zone above the conversation: queue bar, permission / question / lost console, stalled and file clashes.
 function alertZone(parts) {
   const html = parts.join('');
   return html ? `<div class="rp-alerts" id="rp-alerts">${html}</div>` : '';
 }
 
+// Change the model and effort of a running robot («/model» and «/effort» typed into its console). The choice survives the
+// panel repaints in st.liveSel; the lists are the robot's account's (refreshPickers).
+st.liveSel ??= {};
+function liveModelBox(d) {
+  if (d.consoleLost) return '';
+  const sel = st.liveSel[d.name] || {};
+  const list = modelosOf(d.account || 'principal');
+  const model = sel.model ?? d.modelPick ?? '';
+  const effort = sel.effort ?? d.effortPick ?? '';
+  setTimeout(() => refreshPickers(d.account || 'principal', PANEL), 0);
+  const q = d.liveQueued;
+  const queued = q
+    ? `<small class="note live-q">En espera hasta que cierre su turno: ${esc([q.model && `modelo ${q.model}`, q.effort && `esfuerzo ${EFFORT_LABELS[q.effort] || q.effort}`].filter(Boolean).join(' y '))}</small>`
+    : '';
+  return `<div class="live-model" id="live-model" title="Escribe /model y /effort en su consola, sin relevarlo. Si está trabajando, se aplica al cerrar su turno.">
+    <span class="lm-t">Cambiar en caliente</span>
+    <label class="lm-f"><span>Modelo</span><select id="live-m" data-choice="model" data-def="Sin cambio">${modelOptionsHtml(list, model, 'Sin cambio')}</select></label>
+    <label class="lm-f"><span>Esfuerzo</span><select id="live-e" data-choice="effort" data-def="Sin cambio">${effortOptionsHtml(list, effort, 'Sin cambio')}</select></label>
+    <button type="button" class="btn sm" data-live-apply="${esc(d.name)}">Aplicar</button>${queued}</div>`;
+}
+PANEL.addEventListener('change', e => {
+  if (e.target.id !== 'live-m' && e.target.id !== 'live-e') return;
+  const name = st.selected;
+  st.liveSel[name] = { ...(st.liveSel[name] || {}), [e.target.id === 'live-m' ? 'model' : 'effort']: e.target.value };
+});
+onClick('[data-live-apply]', async el => {
+  const name = el.dataset.liveApply;
+  const model = $('#live-m', PANEL)?.value || '';
+  const effort = $('#live-e', PANEL)?.value || '';
+  if (!model && !effort) return toast('Elige un modelo, un esfuerzo o los dos.');
+  const special = model && modelosOf(st.robots.get(name)?.data.account || 'principal').modelos.find(m => m.value === model)?.special;
+  if (special && !confirm('Fable es un caso especial y mucho más caro. ¿Cambiarlo de todos modos?')) return;
+  el.disabled = true;
+  try {
+    const out = await api('POST', `/api/robots/${name}/modelo`, { modelo: model || undefined, esfuerzo: effort || undefined });
+    delete st.liveSel[name];
+    toast(out.queued ? 'Quedó en espera: se aplica cuando cierre su turno.' : 'Cambio enviado a su consola.');
+  } catch {
+    /* toast ya mostrado */
+  } finally {
+    el.disabled = false;
+  }
+});
+
 function robotPanel(a) {
   const d = a.data;
-  const u = d.usage || {};
   // Subagentes: una fila por cada uno (los que trabajan primero) en una lista con scroll, para que no empuje la consola ni los botones.
   const running = d.subs.filter(s => s.status !== 'done'),
     finished = d.subs.filter(s => s.status === 'done');
@@ -208,9 +247,8 @@ function robotPanel(a) {
         <div class="log-h"><h4>Conversación</h4><span class="tmode" role="group" aria-label="Herramientas en la conversación"><small>Herramientas</small>${TOOL_MODES.map(([k, l]) => `<button type="button" class="${st.toolMode === k ? 'on' : ''}" data-toolmode="${k}" aria-pressed="${st.toolMode === k}">${l}</button>`).join('')}</span></div>
         <div class="log" id="log" data-src="${esc(d.name)}" style="--c:${COLORS[d.color % COLORS.length]}">${renderLog(a.log, d.name)}</div>
         <form class="chat" id="chat-form">
-          <textarea id="chat-in" rows="2" data-ac data-big="chat-form" placeholder="Escríbele a ${esc(d.name)}… Enter envía, Shift+Enter salto de línea. Pega (Ctrl+V) o arrastra archivos."></textarea><button class="btn primary">Enviar</button>
-          <div class="tray" data-tray="${esc(d.name)}">${trayHtml(d.name)}</div>
-          <div class="chat-tools"><label class="btn sm attach">Adjuntar<input type="file" multiple hidden data-attfor="chat"></label><button type="button" class="btn sm" data-bigedit="chat-in" title="Abre un editor grande para respuestas o contextos largos (Enter envía, Shift+Enter salto de línea)">⤢ Expandir</button><small class="muted">/ comandos y skills · códigos y repos se sugieren solos · Tab elige</small></div>
+          <div class="ta-hl-w"><div class="ta-hl" aria-hidden="true"></div><textarea id="chat-in" rows="2" data-ac data-big="chat-form" placeholder="Escríbele a ${esc(d.name)}… Enter envía, Shift+Enter salto de línea. Pega (Ctrl+V) o arrastra archivos."></textarea></div><button class="btn primary">Enviar</button>          <div class="tray" data-tray="${esc(d.name)}">${trayHtml(d.name)}</div>
+          <div class="chat-tools"><label class="btn sm attach">Adjuntar<input type="file" multiple hidden data-attfor="chat"></label><button type="button" class="btn sm" data-bigedit="chat-in" title="Abre un editor grande para respuestas o contextos largos (Enter envía, Shift+Enter salto de línea)">⤢ Expandir</button><small class="muted">/ comandos y skills · códigos y repos se sugieren solos · Tab elige · «- » o «1. » hacen listas (Shift+Enter sigue la lista)</small></div>
         </form>
       </div>
       <div class="rp-col">
@@ -222,8 +260,8 @@ function robotPanel(a) {
           ${d.relevoPending ? `<span class="note">${icon('repeat')} Escribiendo su relevo…</span>` : d.summaryPending ? `<span class="note">${icon('note')} Escribiendo su resumen para irse…</span>` : ''}
           <button class="btn sm danger pbar-end" data-act="kill" title="Lo despide ya, sin resumen. Si quieres que deje uno para retomar después, usa «Despedir con resumen» (arriba).">Dar de baja</button>
         </div>
-        <div class="stats">tokens · salida ${u.out ?? 0} · entrada ${u.in ?? 0} · caché leída ${u.cacheRead ?? 0} · caché escrita ${u.cacheWrite ?? 0}${spendText(d) ? ` · gasto: ${esc(spendText(d))}` : ''}${d.permissionMode ? ' · permisos: ' + esc(d.permissionMode) : ''}${d.modelPick ? ' · modelo: ' + esc(d.modelPick) : ''}${hasAccounts() ? ' · cuenta: ' + esc(accountStory(d)) : ''}</div>
-        <div class="note">tmux attach -t ${esc(st.config.session || 'office')}:${esc(d.name)} · sesión ${esc(d.sessionId)}</div>
+        <div class="note rp-origin" title="Con qué nació este robot: IA, cuenta, modelo y esfuerzo">Origen · ${esc(robotOrigin(d))}</div>
+        ${liveModelBox(d)}
       </div>
     </div>`;
 }
@@ -298,7 +336,7 @@ function newPanel() {
         <div class="field full" id="f-text" hidden><label for="job-text">Qué necesitas</label><textarea id="job-text" rows="5" data-ac placeholder="Ej.: revisa por qué falla el pipeline de dropi-atom y explícame la causa sin tocar código"></textarea></div>
         <div class="field full"><span class="flabel">Adjuntos: pega con Ctrl+V o arrastra aquí</span><div class="tray" data-tray="job">${trayHtml('job')}</div></div>
         <div class="field"><label for="job-mode">Permisos</label><select id="job-mode"><option value="">Heredar tu modo</option><option value="default">Preguntar (default)</option><option value="acceptEdits">Aceptar ediciones</option><option value="plan">Solo planear</option></select></div>
-        <div class="field"><label for="job-model">Modelo</label><select id="job-model"><option value="">Por defecto (el de Claude)</option><option value="opus">Opus</option><option value="sonnet">Sonnet</option><option value="haiku">Haiku</option></select></div>
+        ${modelFields('job-model', 'job-effort')}
         ${accountField('job-account', 'Cuenta')}
         <div class="field span2"><label class="sp-on"><input type="checkbox" id="job-artifact"> ${icon('doc')} Con Artifact (para publicar páginas; cuesta ~10 k tokens más por llamada)</label></div>
       </div>
@@ -326,8 +364,7 @@ const isTempDoc = p => /^(\/private)?\/(tmp|var\/folders)\//.test(String(p)) || 
 function docsBlock(d) {
   if (!d.docs.length) return '';
   const rows = d.docs
-    .slice()
-    .reverse()
+    .toReversed()
     .map(x => {
       const status = !x.delivered
         ? x.updated
@@ -337,7 +374,8 @@ function docsBlock(d) {
       return `<div class="item" data-docpath="${esc(x.path)}" title="${esc(x.path)}"><div class="meta-i"><b>${esc(fileName(x.path))}</b><div>${esc(shortPath(x.path))}</div></div><span class="pill ${status[0]}">${status[1]}</span></div>`;
     })
     .join('');
-  return `<div class="rp-block"><h4>Documentos (${d.docs.length})</h4><div class="list doclist" id="doc-list">${rows}</div></div>`;
+  // No heading: it only lives in the Documentos tab, which already shows the name and the count.
+  return `<div class="rp-block"><div class="list doclist" id="doc-list">${rows}</div></div>`;
 }
 
 function inboxPanel() {
@@ -354,11 +392,11 @@ function inboxPanel() {
       </div>
       <div class="row inbox-acts">
         <button class="btn sm" data-inbox="open" data-id="${esc(i.id)}">Ver</button>
-        <details class="pm"><summary class="btn sm ghost" title="Más acciones de este documento" aria-label="Más acciones de ${esc(fileName(i.path))}">⋯</summary><div class="pm-list" role="menu">
+        <div class="pm"><button type="button" class="btn sm ghost pm-btn" popovertarget="pm-in-${esc(i.id)}" title="Más acciones de este documento" aria-label="Más acciones de ${esc(fileName(i.path))}">⋯</button><div class="pm-list" id="pm-in-${esc(i.id)}" popover="auto" role="menu">
           <button type="button" class="mi" role="menuitem" data-inbox="${isNew ? 'seen' : 'unseen'}" data-id="${esc(i.id)}">${isNew ? 'Marcar visto' : 'Marcar nuevo'}</button>
           <button type="button" class="mi" role="menuitem" data-inbox="reveal" data-id="${esc(i.id)}">Mostrar en Finder</button>
           <button type="button" class="mi" role="menuitem" data-inbox="archive" data-id="${esc(i.id)}">Archivar</button>
-        </div></details>
+        </div></div>
       </div>
     </div>`;
   };
@@ -384,7 +422,7 @@ function inboxPanel() {
   // group with the oldest unseen document is open (a single group is always open); the choice is then stored.
   let openMap;
   try {
-    openMap = JSON.parse(prefGet('inboxOpen.' + mode, 'null'));
+    openMap = JSON.parse(prefGet('inboxOpen.' + mode, 'null', true));
   } catch {
     openMap = null;
   }
@@ -396,7 +434,7 @@ function inboxPanel() {
       if (old && (!first || old.at < first.at)) first = { k, at: old.at };
     }
     if (first) openMap[first.k] = true;
-    if (groups.size) prefSet('inboxOpen.' + mode, JSON.stringify(openMap));
+    if (groups.size) prefSet('inboxOpen.' + mode, JSON.stringify(openMap), true);
   }
   st.inboxOpenMap = { mode, map: openMap };
   const rows = [...groups]

@@ -69,11 +69,10 @@ function workspaceInfo(raw) {
   info.projectSkills = listSkills(ws).length - listSkills(os.tmpdir()).length; // sin contar las de ~/.claude
   info.trusted = trustAccepted(ws);
   // Each extra account keeps its own trusted folders in <dir>/.claude.json: a robot of an untrusted one would stall on the prompt.
-  info.trustedAccounts = Object.fromEntries(
-    accounts()
-      .filter(a => !a.principal)
-      .map(a => [a.id, trustAccepted(ws, a.id)])
-  );
+  const extra = accounts().filter(a => !a.principal);
+  info.trustedAccounts = Object.fromEntries(extra.map(a => [a.id, trustAccepted(ws, a.id)]));
+  // The same, with what the page needs to show it and the command that fixes it.
+  info.accountsTrust = extra.map(a => ({ id: a.id, nombre: a.nombre, dir: a.dir, trusted: info.trustedAccounts[a.id] }));
   info.insideOffice = ws === ROOT || ws.startsWith(ROOT + path.sep);
   return info;
 }

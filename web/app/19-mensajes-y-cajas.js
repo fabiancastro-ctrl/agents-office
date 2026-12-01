@@ -52,7 +52,7 @@ document.addEventListener('click', async e => {
   }
 });
 function pinsPanel() {
-  const list = st.pins.slice().reverse();
+  const list = st.pins.toReversed();
   const row = p => {
     const live = st.robots.has(p.robot);
     return `<div class="lg agent has-av pin-item" style="--c:${avColor(p.robot)}"><span class="w">${avatarOf(p.robot)}${esc(p.robot)}${p.title ? ` · ${esc(p.title)}` : ''} · ${hhmm(p.at)}${live ? '' : ' · ya se fue'}</span>
@@ -108,9 +108,10 @@ document.addEventListener(
   'keydown',
   e => {
     if (e.target.closest?.('.fwd') && e.key === 'Escape') {
+      e.preventDefault(); // this Escape only removes the box, not the dialog around it
       e.stopImmediatePropagation();
       e.target.closest('.fwd').remove();
-    } else if (e.target.matches?.('.fwd textarea') && e.key === 'Enter' && !e.shiftKey) {
+    } else if (e.target.matches?.('.fwd textarea') && e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
       e.target.form.requestSubmit();
     }
@@ -143,7 +144,10 @@ function grow(ta) {
   ta.style.height = 'auto';
   ta.style.height = Math.min(ta.scrollHeight + 2, Math.round(innerHeight * (ta.closest('.bigedit') ? 0.7 : 0.45))) + 'px';
   // La conversación se encoge lo que crece la caja, así el chat sigue cabiendo en la ventana.
-  if (ta.id === 'chat-in' || ta.id === 'sala-in') PANEL.style.setProperty('--inh', Math.max(0, ta.offsetHeight - 56) + 'px');
+  if (ta.id === 'chat-in' || ta.id === 'sala-in' || ta.id === 'coord-in') {
+    hlSync(ta);
+    PANEL.style.setProperty('--inh', Math.max(0, ta.offsetHeight - 56) + 'px');
+  }
 }
 // Autocompletado: «/» sugiere skills y comandos de Claude; si no, códigos que la oficina ya vio (tickets, PRs)
 // y los repos de tu carpeta de trabajo. ↑ ↓ eligen, Tab o clic aceptan, Esc cierra. Enter sigue enviando.
@@ -232,8 +236,10 @@ function acOpen(ta) {
         acAccept();
       }
     });
-    document.body.appendChild(ac.el);
   }
+  // Inside the open dialog (the chat box, the big editor): outside it the list would be inert and under the top layer.
+  const host = ta.closest('dialog') || document.body;
+  if (ac.el.parentNode !== host) host.appendChild(ac.el);
   ac.el.innerHTML = items
     .map(
       (x, k) =>
@@ -295,21 +301,28 @@ document.addEventListener(
 function bigEdit(src) {
   const form = src.form,
     who = st.robots.get(st.selected)?.data.name;
-  const box = document.createElement('div');
+  const box = document.createElement('dialog');
   box.className = 'bigedit';
-  box.innerHTML = `<div class="be-card" role="dialog" aria-modal="true"><div class="be-h"><b>${who ? `Mensaje para ${esc(who)}` : 'Mensaje'}</b><small class="muted">Enter envía · Shift+Enter salto de línea · Esc vuelve sin perder lo escrito · / comandos</small></div>
+  box.innerHTML = `<div class="be-card"><div class="be-h"><b>${who ? `Mensaje para ${esc(who)}` : 'Mensaje'}</b><small class="muted">Enter envía · Shift+Enter salto de línea · Esc vuelve sin perder lo escrito · / comandos</small></div>
     <textarea data-ac class="be-ta"></textarea><div class="row"><button type="button" class="btn primary" data-be="send">Enviar</button><button type="button" class="btn" data-be="back">Volver</button></div></div>`;
   document.body.appendChild(box);
+  openDialog(box);
   const ta = box.querySelector('textarea');
   ta.value = src.value;
   ta.focus();
   ta.setSelectionRange(ta.value.length, ta.value.length);
-  const done = send => {
+  // Every way out (Volver, Enviar, Escape, the backdrop) ends in the dialog's close event.
+  let sendIt = false;
+  box.addEventListener('close', () => {
     src.value = ta.value;
     box.remove();
     grow(src);
     src.focus();
-    if (send && src.value.trim()) form?.requestSubmit();
+    if (sendIt && src.value.trim()) form?.requestSubmit();
+  });
+  const done = send => {
+    sendIt = send;
+    box.close();
   };
   box.addEventListener('click', e => {
     const b = e.target.closest('[data-be]');
@@ -317,13 +330,9 @@ function bigEdit(src) {
     else if (e.target === box) done(false);
   });
   box.addEventListener('keydown', e => {
-    if (e.key === 'Enter' && !e.shiftKey) {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
       done(true);
-    } else if (e.key === 'Escape') {
-      e.preventDefault();
-      e.stopPropagation();
-      done(false);
     }
   });
 }

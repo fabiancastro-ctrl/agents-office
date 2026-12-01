@@ -48,6 +48,8 @@ function saveState() {
         permissionMode: r.permissionMode,
         tools: r.tools || [],
         modelPick: r.modelPick || '',
+        effortPick: r.effortPick || '',
+        born: r.born || null,
         account: r.account || '',
         limit: r.limit || null,
         sessionId: r.sessionId,

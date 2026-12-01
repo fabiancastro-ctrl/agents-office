@@ -91,12 +91,12 @@ function renderCuentas() {
   CUENTAS.innerHTML = `${rows ? rows.map(cuentaRow).join('') : skeleton(3)}${policy}${form}`;
 }
 function cuentasConfigChanged() {
-  if (vistaMenu && !vistaMenu.hidden) loadCuentas();
+  if (vistaMenu && popOpen(vistaMenu)) loadCuentas();
 }
 // Open the panel with fresh data every time.
-new MutationObserver(() => {
-  if (!vistaMenu.hidden) loadCuentas();
-}).observe(vistaMenu, { attributes: true, attributeFilter: ['hidden'] });
+vistaMenu.addEventListener('toggle', e => {
+  if (e.newState === 'open') loadCuentas();
+});
 
 // Polls the session of an account whose login window is open until it shows up (or the window disappears).
 function watchLogin(id) {
@@ -201,10 +201,11 @@ CUENTAS?.addEventListener('click', async e => {
   }
 });
 CUENTAS?.addEventListener('keydown', e => {
-  if (e.key === 'Enter' && e.target.matches('[data-ac-name]')) {
+  if (e.key === 'Enter' && !e.isComposing && e.target.matches('[data-ac-name]')) {
     e.preventDefault();
     e.target.closest('[data-acc]').querySelector('[data-ac=rename-ok]').click();
   } else if (e.key === 'Escape' && e.target.matches('[data-ac-name]')) {
+    e.preventDefault(); // cancels the rename only, not the Ajustes menu around it
     e.stopPropagation();
     cuentasUi.rename = null;
     renderCuentas();

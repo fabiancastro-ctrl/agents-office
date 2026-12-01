@@ -66,6 +66,15 @@ export async function startOffice(opts = {}) {
   const writeAccounts = list =>
     fs.writeFileSync(path.join(home, 'cuentas.json'), JSON.stringify(list.map(id => ({ id, nombre: `Cuenta ${id}`, dir: accDir(id) }))));
   writeAccounts(opts.accounts || []);
+  // opts.claudeJson = what Claude Code cached for the principal account (.claude.json); opts.accountJsons = { <id>: … } for the others.
+  if (opts.claudeJson) {
+    fs.mkdirSync(path.join(base, 'principal'), { recursive: true });
+    fs.writeFileSync(path.join(base, 'principal', '.claude.json'), JSON.stringify(opts.claudeJson));
+  }
+  for (const [id, j] of Object.entries(opts.accountJsons || {})) {
+    fs.mkdirSync(accDir(id), { recursive: true });
+    fs.writeFileSync(path.join(accDir(id), '.claude.json'), JSON.stringify(j));
+  }
   const port = await freePort();
   const session = `office-test-${port}`;
   const claudeLog = path.join(base, 'claude.log');

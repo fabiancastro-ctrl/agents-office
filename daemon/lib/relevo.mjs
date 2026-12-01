@@ -148,6 +148,7 @@ function robotSnapshot(r) {
     permissionMode: r.permissionMode || '',
     tools: r.tools || [],
     modelPick: r.modelPick || '',
+    effortPick: r.effortPick || '',
     account: r.account || '',
     request: r.request || null,
     skill: r.skill,
@@ -198,6 +199,8 @@ async function reenter(old, { prompt, origin, line }) {
     permissionMode: old.permissionMode || undefined,
     tools: old.tools,
     modelPick: old.modelPick,
+    effortPick: old.effortPick,
+    born: old.born,
     account: old.account,
     origin
   };

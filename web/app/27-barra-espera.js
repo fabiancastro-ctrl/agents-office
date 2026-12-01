@@ -11,7 +11,7 @@ function renderNeedBar() {
     if (!box.hidden) {
       box.hidden = true;
       box._html = '';
-      box.innerHTML = '';
+      box.replaceChildren();
     }
     return;
   }

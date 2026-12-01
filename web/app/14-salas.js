@@ -214,8 +214,7 @@ function salaPanel(s) {
     .join('');
   const docs = s.docs.length
     ? `<h4>Documentos (${s.docs.length})</h4><div class="list doclist">${s.docs
-        .slice()
-        .reverse()
+        .toReversed()
         .map(
           x =>
             `<div class="item" data-docpath="${esc(x.path)}" title="${esc(x.path)}"><div class="meta-i"><b>${esc(fileName(x.path))}</b><div>${esc(x.robot)} · ${esc(shortPath(x.path))}</div></div></div>`
@@ -232,8 +231,7 @@ function salaPanel(s) {
         <h4>Hilo de la sala</h4>
         <div class="log" id="sala-log" data-src="@sala:${esc(s.id)}">${thread || '<div class="lg sys"><span class="x">Todavía no hay mensajes. Lo que digan los robots al cerrar cada turno aparece aquí.</span></div>'}</div>
         <form class="chat" id="sala-form">
-          <textarea id="sala-in" rows="2" data-ac data-big="sala-form" placeholder="Escribe en el hilo… Enter publica, Shift+Enter salto de línea."></textarea><button class="btn primary">Publicar</button>
-          <label class="check" style="grid-column:1/-1"><input type="checkbox" id="sala-notify"> Despertar ya a los ${present.length} robots de la sala (gasta un turno cada uno). Sin marcar, les llega con su próximo mensaje; con <code>@nombre</code> despiertas solo a ese.</label>
+          <div class="ta-hl-w"><div class="ta-hl" aria-hidden="true"></div><textarea id="sala-in" rows="2" data-ac data-big="sala-form" placeholder="Escribe en el hilo… Enter publica, Shift+Enter salto de línea."></textarea></div><button class="btn primary">Publicar</button>          <label class="check" style="grid-column:1/-1"><input type="checkbox" id="sala-notify"> Despertar ya a los ${present.length} robots de la sala (gasta un turno cada uno). Sin marcar, les llega con su próximo mensaje; con <code>@nombre</code> despiertas solo a ese.</label>
         </form>
       </div>
       <div class="rp-col">
@@ -253,6 +251,7 @@ function salaPanel(s) {
           <div class="row between"><span class="stats">${active}/${max} trabajando</span><button class="btn primary" title="${active >= max ? 'La oficina está llena: el robot espera en la puerta y entra solo cuando se libere un escritorio' : ''}">${active >= max ? `${icon('door')} Dejar en la puerta` : 'Mandar robot'}</button></div>
         </form>
         ${docs}
+        ${typeof salaNotasHtml === 'function' ? salaNotasHtml(s) : ''}
       </div>
     </div>`;
 }
@@ -278,16 +277,16 @@ function renderPanel() {
     st.side = null;
     renderSide();
     clearInterval(paneTimer);
-    $('#dialog').hidden = true;
-    PANEL.innerHTML = '';
+    if ($('#dialog').open) $('#dialog').close();
+    PANEL.replaceChildren();
     PANEL.dataset.view = '';
     return;
   }
-  const wasHidden = $('#dialog').hidden;
+  const wasHidden = !$('#dialog').open;
   const sameView = !wasHidden && PANEL.dataset.view === sel;
-  $('#dialog').hidden = false;
+  openDialog($('#dialog'));
   $('#dlg-card').classList.toggle('wide', sel === '@cron' || sel === '@usage' || sel === '@war' || sel === '@oficina' || sel === '@cierre' || sel === '@cuaderno' || sel === '@diff');
-  $('#dlg-card').classList.toggle('tall', !!a || !!sala || sel === '@arch' || sel === '@diff');
+  $('#dlg-card').classList.toggle('tall', !!a || !!sala || sel === '@arch' || sel === '@diff' || sel === '@coord');
   const html = a
     ? robotPanel(a)
     : sala
@@ -318,7 +317,9 @@ function renderPanel() {
                               ? cuadernoPanel()
                               : sel === '@diff'
                                 ? diffPanel()
-                                : sel === '@pins'
+                                : sel === '@coord'
+                                  ? coordPanel()
+                                  : sel === '@pins'
                               ? pinsPanel()
                               : newPanel();
   if (sameView) {
@@ -336,6 +337,8 @@ function renderPanel() {
       lgTop = lg0?.scrollTop,
       lgBottom = lg0 && lg0.scrollTop + lg0.clientHeight >= lg0.scrollHeight - 30;
     morph(PANEL, tpl.content);
+    // A box that morph had to insert anew comes with an empty colored copy: repaint it from the kept text.
+    for (const id of ['chat-in', 'sala-in', 'coord-in']) hlSync($(`#${id}`, PANEL));
     if (sl && slBottom) sl.scrollTop = sl.scrollHeight;
     const lg1 = $('#log', PANEL);
     if (lg1 && (lgBottom || lg1 !== lg0)) lg1.scrollTop = lgBottom || lg0 == null ? lg1.scrollHeight : lgTop;
@@ -344,6 +347,7 @@ function renderPanel() {
     renderSide();
     markPins(PANEL);
     doJump();
+    if (sel === '@coord') coordRendered(false);
     return;
   }
   clearInterval(paneTimer);
@@ -360,6 +364,9 @@ function renderPanel() {
     }
   });
   if (focusId) document.getElementById(focusId)?.focus();
+  hlSync($('#chat-in', PANEL));
+  hlSync($('#sala-in', PANEL));
+  if (sel === '@coord') coordRendered(wasHidden || !sameView);
   const lg = $('#log', PANEL) || $('#sala-log', PANEL);
   if (lg) lg.scrollTop = atBottom || logScroll == null ? lg.scrollHeight : logScroll;
   syncKind();

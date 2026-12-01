@@ -341,9 +341,9 @@ setInterval(() => {
 // Model family and a readable name from the transcript's model id («claude-opus-5-5» → Opus 5.5).
 function modelInfo(model) {
   const m = String(model || '').toLowerCase(),
-    fam = /opus/.test(m) ? 'opus' : /sonnet/.test(m) ? 'sonnet' : /haiku/.test(m) ? 'haiku' : '';
+    fam = /fable/.test(m) ? 'fable' : /opus/.test(m) ? 'opus' : /sonnet/.test(m) ? 'sonnet' : /haiku/.test(m) ? 'haiku' : '';
   if (!fam) return { fam: '', name: '' };
-  const ver = (m.match(new RegExp(`${fam}-(\\d{1,2}(?:-\\d{1,2})?)(?!\\d)`)) || m.match(/(\d(?:-\d)?)-(?:opus|sonnet|haiku)/) || [])[1];
+  const ver = (m.match(new RegExp(`${fam}-(\\d{1,2}(?:-\\d{1,2})?)(?!\\d)`)) || m.match(/(\d(?:-\d)?)-(?:fable|opus|sonnet|haiku)/) || [])[1];
   return { fam, name: fam[0].toUpperCase() + fam.slice(1) + (ver ? ' ' + ver.replace('-', '.') : '') };
 }
 

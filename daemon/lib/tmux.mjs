@@ -23,7 +23,7 @@ import {
 } from './base.mjs';
 import { emit, limitPolicy } from './estado.mjs';
 import { freeDesk, log, roomSeat, setState } from './persistencia.mjs';
-import { cleanTitle, normModel, normTools, robotFlags, robotHints } from './turno.mjs';
+import { bornOf, cleanTitle, normEffort, normModel, normTools, robotFlags, robotHints } from './turno.mjs';
 import {
   accountName,
   accountTmuxEnv,
@@ -37,6 +37,7 @@ import {
   quotaReadings
 } from './cuentas.mjs';
 import { exhaustedIds } from './limites.mjs';
+import { isCoordName } from './coordinador-puro.mjs';
 import { readConfig } from './carpeta.mjs';
 import { attachmentNote } from './adjuntos.mjs';
 import { routines } from './rutinas.mjs';
@@ -115,7 +116,9 @@ async function launch({
   look,
   tools,
   account,
-  modelPick
+  modelPick,
+  effortPick,
+  born
 }) {
   // El tope cuenta solo los que trabajan: los que terminaron esperan su baja sin gastar cuota.
   const active = [...robots.values()].filter(x => x.state !== 'done');
@@ -124,6 +127,7 @@ async function launch({
   const taken = n => robots.has(n) || launching.has(n);
   name = (name || NAMES.find(n => !taken(n)) || `robot-${Date.now() % 1000}`).toLowerCase();
   if (!/^[a-z0-9-]{1,20}$/.test(name)) throw new Error('Nombre inválido: usa minúsculas, números y guiones.');
+  if (isCoordName(name)) throw new Error(`«${name}» está reservado para el Coordinador de la oficina: elige otro nombre.`);
   if (taken(name)) throw new Error(`Ya existe un robot llamado ${name}.`);
   // El nombre queda apartado desde ya: dos pedidos casi simultáneos (doble clic) no abren dos consolas iguales.
   launching.add(name);
@@ -147,7 +151,9 @@ async function launch({
       look,
       tools,
       account,
-      modelPick
+      modelPick,
+      effortPick,
+      born
     });
   } finally {
     launching.delete(name);
@@ -173,7 +179,9 @@ async function launchReserved({
   look,
   tools,
   account,
-  modelPick
+  modelPick,
+  effortPick,
+  born
 }) {
   // «Automática» is resolved now, from the last /usage readings (never an exhausted account); «Por defecto» (empty)
   // is the active account; everything downstream sees a real account.
@@ -237,12 +245,16 @@ async function launchReserved({
       text: kind === 'libre' ? String(text || '').trim() : '',
       permissionMode: permissionMode || '',
       tools: normTools(tools),
-      modelPick: normModel(modelPick),
+      modelPick: normModel(modelPick, account),
+      effortPick: normEffort(effortPick),
       account
     },
     permissionMode: permissionMode || '',
     tools: normTools(tools),
-    modelPick: normModel(modelPick),
+    modelPick: normModel(modelPick, account),
+    effortPick: normEffort(effortPick),
+    // How it was born (kept across relays): the AI, the account and the choices made at launch. `seen` = first model in its transcript.
+    born: bornOf(born, { ai: 'claude', account, model: normModel(modelPick, account), effort: normEffort(effortPick), at: now() }),
     account,
     leaveWhenDone: !!leaveWhenDone,
     origin: trunc(origin || 'Lanzado por la API local sin indicar quién', 200),
